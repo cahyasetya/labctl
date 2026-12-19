@@ -57,6 +57,48 @@ profile = ExecutionProfile(load_balancing_policy=policy)  # from cassandra.clust
 cluster = Cluster(["127.0.0.1"], port=9043, execution_profiles={EXEC_PROFILE_DEFAULT: profile})
 ```
 
+## Redis Sentinel
+
+`redis-sentinel` runs one primary, two replicas and three sentinels, which make
+a replica the primary if the primary stops. Give your client the sentinels and
+the primary's name, `mymaster`; it finds the primary itself:
+
+```go
+rdb := redis.NewFailoverClient(&redis.FailoverOptions{ // github.com/redis/go-redis/v9
+	MasterName:    "mymaster",
+	SentinelAddrs: []string{"127.0.0.1:26379", "127.0.0.1:26380", "127.0.0.1:26381"},
+})
+```
+
+The Redis nodes use the three ports after those, 26382 to 26384. To try a
+failover, run `docker stop labctl-redis-sentinel-node1-1`. Writes work again
+after about 6 seconds. `docker start` brings the node back as a replica. The
+first time, node1 is the primary; the `e` key always opens the current one.
+
+## Redis Cluster
+
+`redis-cluster` runs three primaries, each with a replica. They form the cluster
+at the first start.
+
+```go
+rdb := redis.NewClusterClient(&redis.ClusterOptions{ // github.com/redis/go-redis/v9
+	Addrs:                      []string{"127.0.0.1:7001", "127.0.0.1:7002", "127.0.0.1:7003"},
+	ClusterStateReloadInterval: time.Second,
+})
+```
+
+To try a failover, run `docker stop labctl-redis-cluster-node1-1`. Its replica
+takes over after about 9 seconds. The reload interval is for this: Docker keeps
+the port of a stopped node open, so go-redis does not notice that it is gone, and
+by default it takes up to a minute to look for the new primary.
+
+In both services a stopped node makes the status `unhealthy` after about half a
+minute, until the node is back.
+
+All nodes call themselves 127.0.0.1, so that programs on this machine can reach
+them. A program in a container has to share their network, for example with
+`docker run --network container:labctl-redis-cluster-network-1`.
+
 ## Config
 
 Optional, in `~/.config/labctl/config.yaml` (or under `$XDG_CONFIG_HOME`).

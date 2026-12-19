@@ -1,0 +1,166 @@
+# labctl sets LABCTL_IMAGE and the LABCTL_PORT variables from the user's config file.
+name: labctl-redis-sentinel
+
+# Sentinels tell clients where the primary is, so that address has to work both
+# on this machine and between the containers. Docker Desktop cannot route to
+# containers, so they all share the network of one extra container and reach each
+# other at 127.0.0.1 with a port each, the same inside and outside. The first
+# three ports are the sentinels, the next three the Redis nodes.
+x-server: &server
+  image: ${LABCTL_IMAGE:-redis:8.12.2-alpine}
+  network_mode: "service:network"
+  command:
+    - sh
+    - -c
+    # FIRST_CONFIG is only the start: the sentinels write what they find out to their
+    # own file and to those of the Redis nodes, such as which one is primary. If
+    # the user changed the port, move every port in the file by as much. Modules
+    # are left out because the image adds them again.
+    - |
+      file=/data/labctl.conf
+      grep -qs '^port ' $$file || echo "$$FIRST_CONFIG" > $$file
+      old=$$(awk '$$1 == "port" { print $$2 }' $$file)
+      awk -v by=$$((PORT - old)) '
+        $$1 == "loadmodule" { next }
+        by { for (i = 2; i <= NF; i++) if ($$(i-1) ~ /^(port|127\.0\.0\.1)$$/ && $$i ~ /^[0-9]+$$/) $$i += by }
+        { print }' $$file > $$file.new &&
+      chown redis $$file.new && mv $$file.new $$file &&
+      exec docker-entrypoint.sh "$$PROGRAM" $$file
+
+x-node: &node
+  <<: *server
+  healthcheck:
+    # A primary with a replica, or a connected replica.
+    test: ["CMD-SHELL", "redis-cli -p $$PORT info replication | grep -qE 'state=online|master_link_status:up'"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+    start_interval: 1s
+
+x-sentinel: &sentinel
+  <<: *server
+  depends_on: [node1, node2, node3]
+  healthcheck:
+    # The primary is up, this sentinel knows two replicas and two more sentinels,
+    # all sentinels answer, and both replicas are up and connected.
+    test:
+      - CMD-SHELL
+      - >-
+        redis-cli -p $$PORT info sentinel | grep -q 'status=ok,.*slaves=2,sentinels=3' &&
+        redis-cli -p $$PORT sentinel ckquorum mymaster | grep -q 'OK 3 usable' &&
+        test "$$(redis-cli -p $$PORT sentinel replicas mymaster | paste -d = - - | grep -cxE 'flags=slave|master-link-status=ok')" = 4
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+    start_interval: 1s
+
+services:
+  # Owns the network, so that any other container can stop without cutting off
+  # the rest.
+  network:
+    image: ${LABCTL_IMAGE:-redis:8.12.2-alpine}
+    init: true
+    command: ["sleep", "infinity"]
+    ports:
+      - "127.0.0.1:${LABCTL_PORT:-26379}:${LABCTL_PORT:-26379}"
+      - "127.0.0.1:${LABCTL_PORT_2:-26380}:${LABCTL_PORT_2:-26380}"
+      - "127.0.0.1:${LABCTL_PORT_3:-26381}:${LABCTL_PORT_3:-26381}"
+      - "127.0.0.1:${LABCTL_PORT_4:-26382}:${LABCTL_PORT_4:-26382}"
+      - "127.0.0.1:${LABCTL_PORT_5:-26383}:${LABCTL_PORT_5:-26383}"
+      - "127.0.0.1:${LABCTL_PORT_6:-26384}:${LABCTL_PORT_6:-26384}"
+    tmpfs: [/data] # some Redis images would create an unnamed volume here
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+  sentinel1:
+    <<: *sentinel
+    environment:
+      PROGRAM: redis-sentinel
+      PORT: ${LABCTL_PORT:-26379}
+      FIRST_CONFIG: |
+        port ${LABCTL_PORT:-26379}
+        dir /data
+        sentinel monitor mymaster 127.0.0.1 ${LABCTL_PORT_4:-26382} 2
+        sentinel down-after-milliseconds mymaster 5000
+        sentinel failover-timeout mymaster 15000
+    volumes:
+      - sentinel1:/data
+  sentinel2:
+    <<: *sentinel
+    environment:
+      PROGRAM: redis-sentinel
+      PORT: ${LABCTL_PORT_2:-26380}
+      FIRST_CONFIG: |
+        port ${LABCTL_PORT_2:-26380}
+        dir /data
+        sentinel monitor mymaster 127.0.0.1 ${LABCTL_PORT_4:-26382} 2
+        sentinel down-after-milliseconds mymaster 5000
+        sentinel failover-timeout mymaster 15000
+    volumes:
+      - sentinel2:/data
+  sentinel3:
+    <<: *sentinel
+    environment:
+      PROGRAM: redis-sentinel
+      PORT: ${LABCTL_PORT_3:-26381}
+      FIRST_CONFIG: |
+        port ${LABCTL_PORT_3:-26381}
+        dir /data
+        sentinel monitor mymaster 127.0.0.1 ${LABCTL_PORT_4:-26382} 2
+        sentinel down-after-milliseconds mymaster 5000
+        sentinel failover-timeout mymaster 15000
+    volumes:
+      - sentinel3:/data
+  node1:
+    <<: *node
+    environment:
+      PROGRAM: redis-server
+      PORT: ${LABCTL_PORT_4:-26382}
+      FIRST_CONFIG: |
+        port ${LABCTL_PORT_4:-26382}
+        dir /data
+        protected-mode no
+        appendonly yes
+        repl-diskless-sync-delay 0
+    volumes:
+      - data1:/data
+  node2:
+    <<: *node
+    environment:
+      PROGRAM: redis-server
+      PORT: ${LABCTL_PORT_5:-26383}
+      FIRST_CONFIG: |
+        port ${LABCTL_PORT_5:-26383}
+        dir /data
+        protected-mode no
+        appendonly yes
+        repl-diskless-sync-delay 0
+        replicaof 127.0.0.1 ${LABCTL_PORT_4:-26382}
+    volumes:
+      - data2:/data
+  node3:
+    <<: *node
+    environment:
+      PROGRAM: redis-server
+      PORT: ${LABCTL_PORT_6:-26384}
+      FIRST_CONFIG: |
+        port ${LABCTL_PORT_6:-26384}
+        dir /data
+        protected-mode no
+        appendonly yes
+        repl-diskless-sync-delay 0
+        replicaof 127.0.0.1 ${LABCTL_PORT_4:-26382}
+    volumes:
+      - data3:/data
+
+volumes:
+  sentinel1:
+  sentinel2:
+  sentinel3:
+  data1:
+  data2:
+  data3:

@@ -1,0 +1,122 @@
+# labctl sets LABCTL_IMAGE and the LABCTL_PORT variables from the user's config file.
+name: labctl-redis-cluster
+
+# Redis Cluster sends clients on to other nodes, so each node's address has to
+# work both on this machine and between the nodes. Docker Desktop cannot route
+# to containers, so all nodes share the network of one extra container and use
+# 127.0.0.1 with a port each, the same inside and outside.
+x-node: &node
+  image: ${LABCTL_IMAGE:-redis:8.12.2-alpine}
+  network_mode: "service:network"
+  command:
+    - sh
+    - -c
+    # The ports between nodes stay the same when the user changes the others, so
+    # that the nodes of an existing cluster can still find each other. They are
+    # not published. Redis wants to hear that this is safe without TLS, but older
+    # versions do not know that setting.
+    - >-
+      if grep -q cluster-bus-port-protected-mode /usr/local/bin/redis-server;
+      then set -- --cluster-bus-port-protected-mode no; fi;
+      exec docker-entrypoint.sh redis-server "$$@"
+      --port "$$PORT"
+      --protected-mode no
+      --appendonly yes
+      --repl-diskless-sync-delay 0
+      --cluster-enabled yes
+      --cluster-node-timeout 5000
+      --cluster-announce-ip 127.0.0.1
+      --cluster-port "$$BUS_PORT"
+  healthcheck:
+    # The cluster works, and this node has a replica or is a connected one.
+    test:
+      - CMD-SHELL
+      - >-
+        test "$$({ redis-cli -p $$PORT cluster info; redis-cli -p $$PORT info replication; } |
+        grep -cE 'cluster_state:ok|cluster_slots_ok:16384|cluster_known_nodes:6|state=online|master_link_status:up')" = 4
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+    start_interval: 1s
+
+services:
+  # Owns the network, so that any node can stop without cutting off the others.
+  # It also forms the cluster at the first start.
+  network:
+    image: ${LABCTL_IMAGE:-redis:8.12.2-alpine}
+    init: true
+    environment:
+      PORTS: ${LABCTL_PORT:-7001} ${LABCTL_PORT_2:-7002} ${LABCTL_PORT_3:-7003} ${LABCTL_PORT_4:-7004} ${LABCTL_PORT_5:-7005} ${LABCTL_PORT_6:-7006}
+    command:
+      - sh
+      - -c
+      # The file marks that forming has finished. Nodes are only reset before
+      # that, to clear what an interrupted attempt left; it fails if they have data.
+      - |
+        if [ ! -e /data/formed ]; then
+          nodes= bus=100
+          for port in $$PORTS; do
+            until [ "$$(redis-cli -p $$port ping 2>/dev/null)" = PONG ]; do sleep 0.2; done
+            redis-cli -p $$port cluster reset hard
+            bus=$$((bus + 1))
+            nodes="$$nodes 127.0.0.1:$$port@$$bus"
+          done
+          redis-cli --cluster create $$nodes --cluster-replicas 1 --cluster-yes || exit 1
+          touch /data/formed
+        fi
+        exec sleep infinity
+    ports:
+      - "127.0.0.1:${LABCTL_PORT:-7001}:${LABCTL_PORT:-7001}"
+      - "127.0.0.1:${LABCTL_PORT_2:-7002}:${LABCTL_PORT_2:-7002}"
+      - "127.0.0.1:${LABCTL_PORT_3:-7003}:${LABCTL_PORT_3:-7003}"
+      - "127.0.0.1:${LABCTL_PORT_4:-7004}:${LABCTL_PORT_4:-7004}"
+      - "127.0.0.1:${LABCTL_PORT_5:-7005}:${LABCTL_PORT_5:-7005}"
+      - "127.0.0.1:${LABCTL_PORT_6:-7006}:${LABCTL_PORT_6:-7006}"
+    volumes:
+      - data1:/data
+    healthcheck:
+      test: ["CMD", "test", "-e", "/data/formed"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+  node1:
+    <<: *node
+    environment: {PORT: "${LABCTL_PORT:-7001}", BUS_PORT: 101}
+    volumes:
+      - data1:/data
+  node2:
+    <<: *node
+    environment: {PORT: "${LABCTL_PORT_2:-7002}", BUS_PORT: 102}
+    volumes:
+      - data2:/data
+  node3:
+    <<: *node
+    environment: {PORT: "${LABCTL_PORT_3:-7003}", BUS_PORT: 103}
+    volumes:
+      - data3:/data
+  node4:
+    <<: *node
+    environment: {PORT: "${LABCTL_PORT_4:-7004}", BUS_PORT: 104}
+    volumes:
+      - data4:/data
+  node5:
+    <<: *node
+    environment: {PORT: "${LABCTL_PORT_5:-7005}", BUS_PORT: 105}
+    volumes:
+      - data5:/data
+  node6:
+    <<: *node
+    environment: {PORT: "${LABCTL_PORT_6:-7006}", BUS_PORT: 106}
+    volumes:
+      - data6:/data
+
+volumes:
+  data1:
+  data2:
+  data3:
+  data4:
+  data5:
+  data6:

@@ -18,6 +18,10 @@ var (
 	redpanda []byte
 	//go:embed redis.yaml
 	redis []byte
+	//go:embed redis-sentinel.yaml
+	redisSentinel []byte
+	//go:embed redis-cluster.yaml
+	redisCluster []byte
 )
 
 // Service is something labctl can run: a built-in one, or the user's own
@@ -30,7 +34,7 @@ type Service struct {
 
 	// Built-in services only.
 	Compose       []byte // compose file contents
-	ContainerPort int    // what Port leads to inside the container
+	ContainerPort int    // what Port leads to inside the container; 0 if it is always the same as Port
 	Image         string // replaces the default image if set
 	Note          string // extra advice on connecting, with {port} and {port2}
 
@@ -101,5 +105,13 @@ func All() []Service {
 			Nodes: 3, MaxNodes: 5, PortPerNode: true, Note: "Works with any Kafka client."},
 		{Name: "redis", Port: 6379, ContainerPort: 6379, Compose: redis,
 			URL: "redis://localhost:{port}", Shell: []string{"redis-cli"}},
+		// The nodes listed are the sentinels. The shell opens on the primary.
+		{Name: "redis-sentinel", Port: 26379, Compose: redisSentinel,
+			URL: "127.0.0.1:{port}", ShellService: "sentinel1",
+			Shell: []string{"sh", "-c", `exec redis-cli -p "$(redis-cli -p "$PORT" sentinel get-master-addr-by-name mymaster | tail -n 1)"`},
+			Nodes: 3, PortPerNode: true, Note: "These are the sentinels. Give them to a client that supports Sentinel, with mymaster as the primary's name."},
+		{Name: "redis-cluster", Port: 7001, Compose: redisCluster,
+			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"sh", "-c", `exec redis-cli -c -p "$PORT"`},
+			Nodes: 6, PortPerNode: true, Note: "Use a client in cluster mode."},
 	}
 }
