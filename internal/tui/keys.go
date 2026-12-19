@@ -31,10 +31,11 @@ func listKeys() []binding {
 			m.cursor = max(min(m.cursor+1, len(m.services)-1), 0)
 			return m, nil
 		}},
+		{[]string{"enter"}, "[enter] nodes", "list the service's nodes, to open a shell on one", Model.openNodes},
 		{[]string{"s"}, "[s]tart/stop", "start or stop the service", Model.toggle},
 		{[]string{"l"}, "[l]ogs", "follow the service's logs", Model.openLogs},
-		{[]string{"e"}, "[e]xec shell", "open the service's shell", Model.openShell},
-		{[]string{"c"}, "[c]opy URL", "copy the connection URL", Model.copyURL},
+		{[]string{"e"}, "[e]xec", "open the service's client, such as psql", Model.openShell},
+		{[]string{"c"}, "[c]opy", "copy the connection URL", Model.copyURL},
 		{[]string{"R"}, "[R]eset", "delete the service's containers and data, after you confirm", Model.askReset},
 		{[]string{"n"}, "", "change a cluster's number of nodes", Model.askNodes},
 		{[]string{"?"}, "[?] help", "show this help", func(m Model) (tea.Model, tea.Cmd) {
@@ -95,6 +96,8 @@ func (m Model) key(key string) (tea.Model, tea.Cmd) {
 	bindings := listKeys()
 	if m.logs != nil {
 		bindings = logKeys()
+	} else if m.list != nil {
+		bindings = nodeKeys()
 	}
 	for _, b := range bindings {
 		if slices.Contains(b.keys, key) {

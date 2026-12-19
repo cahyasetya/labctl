@@ -31,6 +31,8 @@ type Client interface {
 	Nodes(context.Context, catalog.Service) (int, error)
 	SetNodes(context.Context, catalog.Service, int) error
 	Shell(catalog.Service) *exec.Cmd
+	Members(context.Context, catalog.Service) (nodes, helpers []compose.Node, err error)
+	NodeShell(catalog.Service, compose.Node) *exec.Cmd
 	Logs(context.Context, catalog.Service) (<-chan string, error)
 	Details(context.Context) (map[string]engine.Details, error)
 	Changes() <-chan struct{}
@@ -61,6 +63,7 @@ type Model struct {
 	sizing    string         // service waiting for the user to give its number of nodes
 	nodes     map[string]int // nodes that each created cluster has
 	logs      *logView
+	list      *nodeList
 	help      bool
 	configErr error
 }
@@ -175,8 +178,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.applied, m.checked = msg.seq, true
 			m.dockerErr, m.states, m.nodes, m.statusErr = msg.dockerErr, msg.states, msg.nodes, msg.err
 		}
+		var next []tea.Cmd
+		if m.list != nil {
+			next = append(next, m.loadNodes)
+		}
 		if msg.periodic {
-			return m, tea.Tick(refreshEvery, func(time.Time) tea.Msg { return tickMsg{} })
+			next = append(next, tea.Tick(refreshEvery, func(time.Time) tea.Msg { return tickMsg{} }))
+		}
+		return m, tea.Batch(next...)
+	case nodesMsg:
+		if m.list != nil && m.list.service.Name == msg.service {
+			m.list = m.list.with(msg)
 		}
 	case actionMsg:
 		delete(m.busy, msg.service)

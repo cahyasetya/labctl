@@ -5,6 +5,7 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -41,6 +42,13 @@ type Service struct {
 	ContainerPort int    // what Port leads to inside the container; 0 if it is always the same as Port
 	Image         string // replaces the default image if set
 	Note          string // extra advice on connecting, with {port} and {port2}
+	// Commands for managing the service, to show as examples in a shell on any
+	// of its nodes. They change nothing.
+	Tools []string
+	// Instead of Tools, for the nodes with this name before their number.
+	ToolsFor map[string][]string
+	Env      []string // extra variables for shells, as NAME=value
+	Role     string   // script that prints a node's role, if the nodes differ
 
 	// Built-in clusters only. Their compose services are called node1, node2 and
 	// so on, with volumes data1, data2 and so on.
@@ -68,6 +76,22 @@ func (s Service) Container() string {
 		service = s.Name
 	}
 	return s.Project() + "-" + service + "-1"
+}
+
+var nodeName = regexp.MustCompile(`^(node|sentinel)[0-9]+$`)
+
+// IsNode tells whether a compose service is a node, and not a helper that a
+// built-in cluster needs, such as its proxy.
+func (s Service) IsNode(name string) bool {
+	return s.File != "" || s.ShellService == "" || name == s.ShellService || nodeName.MatchString(name)
+}
+
+// ToolsOn returns the example commands for a node.
+func (s Service) ToolsOn(node string) []string {
+	if tools, ok := s.ToolsFor[strings.TrimRight(node, "0123456789")]; ok {
+		return tools
+	}
+	return s.Tools
 }
 
 // Address is the connection URL on the given host port.
@@ -104,31 +128,43 @@ func (s Service) Addresses(port, nodes int) string {
 	return strings.Join(all, ",")
 }
 
+const redisRole = `redis-cli -p $PORT role | head -n 1 | sed 's/master/primary/; s/slave/replica/'`
+
 // All returns the built-in services in display order.
 func All() []Service {
 	return []Service{
 		{Name: "postgres", Port: 5432, ContainerPort: 5432, Compose: postgres,
-			URL: "postgres://dev:dev@localhost:{port}/dev", Shell: []string{"psql", "-U", "dev", "dev"}},
+			URL: "postgres://dev:dev@localhost:{port}/dev", Shell: []string{"psql", "-U", "dev", "dev"},
+			Tools: []string{"psql -U dev dev", "pg_dump -U dev dev"}},
 		{Name: "postgres-ha", Port: 5433, ContainerPort: 5432, Compose: postgresHA,
 			URL: "postgres://dev:dev@localhost:{port}/dev", ShellService: "node1", Shell: []string{"psql", "postgres://dev:dev@haproxy/dev"},
-			Note: "Read-only replicas: postgres://dev:dev@localhost:{port2}/dev"},
+			Note:  "Read-only replicas: postgres://dev:dev@localhost:{port2}/dev",
+			Tools: []string{"chpst -u postgres patronictl -c /etc/patroni.yml list", "chpst -u postgres patronictl -c /etc/patroni.yml history", "psql postgres://dev:dev@haproxy/dev"},
+			Role:  `curl -fs localhost:8008/patroni | sed -n 's/.*"role": "\([a-z_]*\)".*/\1/p'`},
 		{Name: "scylla", Port: 9042, ContainerPort: 9042, Compose: scylla,
-			URL: "127.0.0.1:{port}", Shell: []string{"cqlsh", "127.0.0.1"}},
+			URL: "127.0.0.1:{port}", Shell: []string{"cqlsh", "127.0.0.1"},
+			Tools: []string{"nodetool status", "cqlsh 127.0.0.1"}},
 		{Name: "scylla-cluster", Port: 9043, ContainerPort: 9042, Compose: scyllaCluster,
 			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"cqlsh", "127.0.0.1"},
+			Tools: []string{"nodetool status", "nodetool describecluster", "cqlsh 127.0.0.1"},
 			Nodes: 3, MaxNodes: 5, Note: "Set your driver to use only this address; the README shows how."},
 		{Name: "redpanda", Port: 9092, ContainerPort: 9092, Compose: redpanda,
-			URL: "localhost:{port}", ShellService: "node1", Shell: []string{"env", "RPK_BROKERS=node1:29092", "bash"},
+			URL: "localhost:{port}", ShellService: "node1", Shell: []string{"bash"}, Env: []string{"RPK_BROKERS=node1:29092,node2:29092,node3:29092"},
+			Tools: []string{"rpk cluster info", "rpk cluster health", "rpk topic list", "rpk group list"},
 			Nodes: 3, MaxNodes: 5, Redpanda: true, PortPerNode: true, Note: "Works with any Kafka client."},
 		{Name: "redis", Port: 6379, ContainerPort: 6379, Compose: redis,
-			URL: "redis://localhost:{port}", Shell: []string{"redis-cli"}},
+			URL: "redis://localhost:{port}", Shell: []string{"redis-cli"},
+			Tools: []string{"redis-cli info", "redis-cli"}},
 		// The nodes listed are the sentinels. The shell opens on the primary.
 		{Name: "redis-sentinel", Port: 26379, Compose: redisSentinel,
 			URL: "127.0.0.1:{port}", ShellService: "sentinel1",
-			Shell: []string{"sh", "-c", `exec redis-cli -p "$(redis-cli -p "$PORT" sentinel get-master-addr-by-name mymaster | tail -n 1)"`},
+			Shell:    []string{"sh", "-c", `exec redis-cli -p "$(redis-cli -p "$PORT" sentinel get-master-addr-by-name mymaster | tail -n 1)"`},
+			Tools:    []string{"redis-cli -p $PORT sentinel masters", "redis-cli -p $PORT sentinel replicas mymaster", "redis-cli -p $PORT sentinel ckquorum mymaster"},
+			ToolsFor: map[string][]string{"node": {"redis-cli -p $PORT info replication", "redis-cli -p $PORT"}}, Role: redisRole,
 			Nodes: 3, PortPerNode: true, Note: "These are the sentinels. Give them to a client that supports Sentinel, with mymaster as the primary's name."},
 		{Name: "redis-cluster", Port: 7001, Compose: redisCluster,
 			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"sh", "-c", `exec redis-cli -c -p "$PORT"`},
+			Tools: []string{"redis-cli --cluster check 127.0.0.1:$PORT", "redis-cli -c -p $PORT cluster nodes"}, Role: redisRole,
 			Nodes: 6, PortPerNode: true, Note: "Use a client in cluster mode."},
 	}
 }
