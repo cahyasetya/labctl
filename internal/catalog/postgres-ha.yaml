@@ -1,0 +1,213 @@
+# labctl sets LABCTL_IMAGE and the LABCTL_PORT variables from the user's config file.
+name: labctl-postgres-ha
+
+# Patroni runs Postgres on each node and keeps one of them the primary. They agree
+# on which through etcd. HAProxy sends port 5432 to the primary and port 5433 to
+# the replicas. Nodes know each other by name, as addresses change on a restart.
+x-node: &node
+  image: ${LABCTL_IMAGE:-ghcr.io/zalando/spilo-17:4.0-p3}
+  # Runs Patroni itself. The image's own start script adds cron jobs, extensions
+  # and a vacuum after each failover, which a local database does not need.
+  entrypoint: ["/usr/bin/dumb-init", "--", "sh", "-c"]
+  command:
+    - |
+      install -d -o postgres -g postgres /home/postgres/pgdata /run/postgresql &&
+      exec chpst -u postgres env HOME=/home/postgres patroni /etc/patroni.yml
+  configs:
+    - source: patroni
+      target: /etc/patroni.yml
+  depends_on:
+    etcd:
+      condition: service_healthy
+  # The primary hands over before it stops.
+  stop_grace_period: 30s
+  healthcheck:
+    # This node is the primary or streams from it, and the primary answers
+    # through HAProxy.
+    test:
+      - CMD-SHELL
+      - >-
+        curl -fs localhost:8008/patroni | grep -Eq '"state": "running".*("role": "primary"|"replication_state": "streaming")' &&
+        psql 'postgres://dev:dev@haproxy/dev?connect_timeout=2' -tAc 'select 1'
+    interval: 5s
+    timeout: 4s
+    retries: 3
+    start_period: 120s
+    start_interval: 1s
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.7.5
+    command:
+      - etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+      - --auto-compaction-retention=1h
+      - --log-level=warn
+    volumes:
+      - etcd:/etcd-data
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+      start_interval: 500ms
+
+  node1:
+    <<: *node
+    environment:
+      PATRONI_NAME: node1
+      PATRONI_RESTAPI_CONNECT_ADDRESS: node1:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: node1:5432
+    volumes:
+      - data1:/home/postgres/pgdata
+  node2:
+    <<: *node
+    environment:
+      PATRONI_NAME: node2
+      PATRONI_RESTAPI_CONNECT_ADDRESS: node2:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: node2:5432
+    volumes:
+      - data2:/home/postgres/pgdata
+  node3:
+    <<: *node
+    environment:
+      PATRONI_NAME: node3
+      PATRONI_RESTAPI_CONNECT_ADDRESS: node3:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: node3:5432
+    volumes:
+      - data3:/home/postgres/pgdata
+
+  haproxy:
+    image: haproxy:3.5.1-alpine
+    depends_on: [node1, node2, node3]
+    configs:
+      - source: haproxy
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    ports:
+      - "127.0.0.1:${LABCTL_PORT:-5433}:5432"
+      - "127.0.0.1:${LABCTL_PORT_2:-5434}:5433"
+    healthcheck:
+      # Fails unless there is a primary and two replicas, one of them ready to
+      # take over. One failure counts, so that ready is never long out of date.
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8404/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 1
+      start_period: 120s
+      start_interval: 1s
+
+configs:
+  patroni:
+    content: |
+      scope: dev
+      log:
+        deduplicate_heartbeat_logs: true
+      restapi:
+        listen: 0.0.0.0:8008
+      etcd3:
+        host: etcd:2379
+      watchdog:
+        mode: "off"
+      bootstrap:
+        # Stored in etcd at the first start; later changes here have no effect.
+        dcs:
+          # A primary that dies without a word is replaced after ttl seconds.
+          ttl: 20
+          loop_wait: 2
+          retry_timeout: 5
+          # A commit waits for one replica, and only that one can take over, so
+          # a failover loses no data.
+          synchronous_mode: true
+          postgresql:
+            use_pg_rewind: true
+            parameters:
+              max_connections: 100
+        initdb:
+          - encoding: UTF8
+          - data-checksums
+        # Patroni adds the connection string as the last argument.
+        post_init: psql -c "create database dev"
+      postgresql:
+        listen: 0.0.0.0:5432
+        # A folder inside the volume, because Patroni may have to replace it.
+        data_dir: /home/postgres/pgdata/data
+        pgpass: /tmp/pgpass
+        # If an old primary cannot be rewound, copy it again from the new one.
+        remove_data_directory_on_rewind_failure: true
+        basebackup:
+          checkpoint: fast
+        authentication:
+          superuser:
+            username: dev
+            password: dev
+          replication:
+            username: replicator
+            password: dev
+        parameters:
+          unix_socket_directories: /run/postgresql
+          shared_buffers: 32MB
+          max_wal_size: 256MB
+        pg_hba:
+          - local all all trust
+          - host all all all scram-sha-256
+          - host replication replicator all scram-sha-256
+
+  haproxy:
+    content: |
+      global
+        maxconn 500
+
+      # Ask Docker's DNS again while running, so nodes may come and go.
+      resolvers docker
+        nameserver dns 127.0.0.11:53
+        hold valid 1s
+
+      defaults
+        mode tcp
+        timeout connect 3s
+        timeout check 2s
+        # Long, so that idle connections in an app's pool stay open.
+        timeout client 1d
+        timeout server 1d
+        option httpchk
+        # Drop connections to a node that changed role, so apps connect again.
+        default-server port 8008 inter 1s fall 2 rise 1 on-marked-down shutdown-sessions resolvers docker init-addr libc,none
+
+      listen primary
+        bind :5432
+        http-check send meth OPTIONS uri /primary
+        server node1 node1:5432 check
+        server node2 node2:5432 check
+        server node3 node3:5432 check
+
+      listen replicas
+        bind :5433
+        balance roundrobin
+        http-check send meth OPTIONS uri /replica
+        server node1 node1:5432 check
+        server node2 node2:5432 check
+        server node3 node3:5432 check
+
+      # Only counted, below. Patroni picks the replica that may take over some
+      # seconds after the start; until then there is no failover.
+      backend sync
+        http-check send meth OPTIONS uri /sync
+        server node1 node1:5432 check
+        server node2 node2:5432 check
+        server node3 node3:5432 check
+
+      frontend health
+        mode http
+        bind 127.0.0.1:8404
+        timeout client 5s
+        monitor-uri /ready
+        monitor fail if { nbsrv(primary) lt 1 } || { nbsrv(replicas) lt 2 } || { nbsrv(sync) lt 1 }
+
+volumes:
+  etcd:
+  data1:
+  data2:
+  data3:

@@ -21,6 +21,11 @@ var probes = map[string]struct{ write, read string }{
 		`docker exec $C psql -h 127.0.0.1 -U dev -d dev -c "create table kept (v int)" -c "insert into kept values (42)"`,
 		`docker exec $C psql -h 127.0.0.1 -U dev -d dev -tAc "select v from kept"`,
 	},
+	// Written to the primary and read from a replica, both through HAProxy.
+	"postgres-ha": {
+		`docker exec $C psql postgres://dev:dev@haproxy:5432/dev -c "create table kept (v int)" -c "insert into kept values (42)"`,
+		`docker exec $C psql postgres://dev:dev@haproxy:5433/dev -tAc "select v from kept where pg_is_in_recovery()"`,
+	},
 	"redis": {
 		`docker exec $C redis-cli set kept 42`,
 		`docker exec $C redis-cli get kept`,
@@ -226,4 +231,96 @@ func TestResizeScyllaCluster(t *testing.T) {
 		t.Fatal("should refuse")
 	}
 	settled(3, true)
+}
+
+// Stops the primary of a real cluster. It comes after the first test, because
+// both use the same host ports.
+func TestPostgresFailover(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	var s catalog.Service
+	for _, c := range catalog.All() {
+		if c.Name == "postgres-ha" {
+			s = c
+		}
+	}
+	s.Name = "itest-postgres-ha-failover"
+	c := New()
+	t.Cleanup(func() {
+		if err := c.Reset(context.Background(), s); err != nil {
+			t.Error("cleanup:", err)
+		}
+	})
+	docker := func(args ...string) (string, error) {
+		out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	container := func(node string) string { return s.Project() + "-" + node + "-1" }
+	// is asks Patroni on a node whether it has the role.
+	is := func(node, role string) bool {
+		_, err := docker("exec", container(node), "curl", "-fs", "localhost:8008/"+role)
+		return err == nil
+	}
+	// wait tries until it works and logs how long that took.
+	wait := func(what string, works func() bool) {
+		t.Helper()
+		begin := time.Now()
+		for !works() {
+			if ctx.Err() != nil {
+				t.Fatalf("not %s in time", what)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Logf("%s after %s", what, time.Since(begin).Round(100*time.Millisecond))
+	}
+	ready := func() bool {
+		got, err := c.Status(ctx, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got == Ready
+	}
+
+	if err := c.Up(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	wait("ready", ready)
+	var old, other string
+	for _, node := range []string{"node1", "node2", "node3"} {
+		if is(node, "primary") {
+			old = node
+		} else {
+			other = node
+		}
+	}
+	if old == "" || other == "" {
+		t.Fatalf("want one primary, got %q and %q", old, other)
+	}
+	// The same address before and after, from a node that stays up.
+	sql := func(q string) (string, error) {
+		return docker("exec", container(other), "psql", "postgres://dev:dev@haproxy/dev?connect_timeout=2", "-tAc", q)
+	}
+	if out, err := sql("create table kept (v int); insert into kept values (1)"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+
+	if out, err := docker("stop", container(old)); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	wait("writing to a new primary", func() bool {
+		_, err := sql("insert into kept values (2)")
+		return err == nil
+	})
+	if got, err := sql("select string_agg(v::text, ' ' order by v) from kept"); err != nil || got != "1 2" {
+		t.Fatalf("got %q, %v; want both rows", got, err)
+	}
+	wait("no longer ready", func() bool { return !ready() })
+
+	if out, err := docker("start", container(old)); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	wait("ready again", ready)
+	if !is(old, "replica") {
+		t.Errorf("%s should be a replica now", old)
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -99,8 +100,9 @@ func TestBadEntriesDoNotHideTheRest(t *testing.T) {
 
 func TestNodes(t *testing.T) {
 	_, got, err := load(t, "services: {scylla-cluster: {nodes: 5}}")
-	if err != nil || got[2].Name != "scylla-cluster" || got[2].Nodes != 5 {
-		t.Fatalf("got %+v, %v", got[2], err)
+	i := slices.IndexFunc(got, func(s catalog.Service) bool { return s.Name == "scylla-cluster" })
+	if err != nil || i < 0 || got[i].Nodes != 5 {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 	for entry, want := range map[string]string{
 		"scylla-cluster: {nodes: 0}":      "between 1 and 5",
