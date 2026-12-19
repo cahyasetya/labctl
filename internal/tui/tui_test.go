@@ -21,6 +21,7 @@ type fake struct {
 	statusErrFor   string // service whose status cannot be read
 	ups, downs     int
 	resets         []string
+	nodes, setTo   int
 	details        map[string]engine.Details
 	logs           chan string
 	logCtx         context.Context
@@ -39,6 +40,11 @@ func (f *fake) Down(context.Context, catalog.Service) error { f.downs++; return 
 
 func (f *fake) Reset(_ context.Context, s catalog.Service) error {
 	f.resets = append(f.resets, s.Name)
+	return nil
+}
+func (f *fake) Nodes(context.Context, catalog.Service) (int, error) { return f.nodes, nil }
+func (f *fake) SetNodes(_ context.Context, _ catalog.Service, n int) error {
+	f.setTo = n
 	return nil
 }
 func (f *fake) Shell(s catalog.Service) *exec.Cmd { return exec.Command("true") }
@@ -317,4 +323,50 @@ func TestConfigErrorIsShown(t *testing.T) {
 	for _, key := range "slecRjk" { // must not crash on an empty list
 		m, _ = press(m, key)
 	}
+}
+
+func TestLocalAddressIsShown(t *testing.T) {
+	m := loaded(&fake{state: compose.Ready})
+	wantScreen(t, m, "127.0.0.1:2 ") // also for services that are not selected
+	wantScreen(t, m, "\nLocal apps connect to: ")
+	wantScreen(t, m, "one://1")
+	wantScreen(t, loaded(&fake{state: compose.Stopped}), "\nOnce started, local apps connect to: ")
+}
+
+func TestNumberOfNodes(t *testing.T) {
+	cluster := func(f *fake) Model {
+		m := New(f, []catalog.Service{{Name: "c", Nodes: 3, MaxNodes: 5}}, nil)
+		m, _ = send(m, m.refresh(true)())
+		m, _ = press(m, 'n')
+		return m
+	}
+
+	// Not created yet: only changes what the first start does.
+	f := &fake{state: compose.Stopped}
+	m, cmd := press(cluster(f), '4')
+	if cmd != nil {
+		t.Fatal("nothing to resize yet")
+	}
+	wantScreen(t, m, "c will start with 4 nodes")
+	wantScreen(t, m, "4 nodes, press n to change")
+	if m.services[0].Nodes != 4 {
+		t.Fatal("the start should use 4")
+	}
+
+	for key, want := range map[rune]int{'5': 5, '2': 2, '3': 0, '0': 0, '6': 0, 'x': 0} {
+		f = &fake{state: compose.Ready, nodes: 3}
+		m, cmd = press(cluster(f), key)
+		if cmd != nil {
+			wantScreen(t, m, "resizing")
+			cmd()
+		}
+		if f.setTo != want || m.sizing != "" {
+			t.Errorf("%c: set to %d, want %d", key, f.setTo, want)
+		}
+	}
+
+	wantScreen(t, cluster(&fake{state: compose.Stopped, nodes: 3}), "Start c first")
+	wantScreen(t, cluster(&fake{state: compose.Starting, nodes: 3}), "Wait until c is ready")
+	m, _ = press(loaded(&fake{state: compose.Ready}), 'n')
+	wantScreen(t, m, "one is not a cluster")
 }

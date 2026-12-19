@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ type Client interface {
 	Up(context.Context, catalog.Service) error
 	Down(context.Context, catalog.Service) error
 	Reset(context.Context, catalog.Service) error
+	Nodes(context.Context, catalog.Service) (int, error)
+	SetNodes(context.Context, catalog.Service, int) error
 	Shell(catalog.Service) *exec.Cmd
 	Logs(context.Context, catalog.Service) (<-chan string, error)
 	Details(context.Context) (map[string]engine.Details, error)
@@ -54,7 +57,9 @@ type Model struct {
 	statusErr error
 	actionErr error
 	notice    string
-	resetting string // service waiting for the user to confirm a reset
+	resetting string         // service waiting for the user to confirm a reset
+	sizing    string         // service waiting for the user to give its number of nodes
+	nodes     map[string]int // nodes that each created cluster has
 	logs      *logView
 	help      bool
 	configErr error
@@ -78,6 +83,7 @@ type (
 		periodic  bool // schedules the next one
 		dockerErr error
 		states    map[string]compose.State
+		nodes     map[string]int
 		err       error
 	}
 	actionMsg struct {
@@ -91,7 +97,7 @@ type (
 func New(client Client, services []catalog.Service, configErr error) Model {
 	return Model{
 		client:    client,
-		services:  services,
+		services:  slices.Clone(services), // the number of nodes can change
 		changes:   client.Changes(),
 		copy:      copyText,
 		states:    map[string]compose.State{},
@@ -123,21 +129,26 @@ func (m Model) refresh(periodic bool) tea.Cmd {
 			return msg
 		}
 		found := make([]compose.State, len(services))
+		nodes := make([]int, len(services))
 		errs := make([]error, len(services))
 		var wg sync.WaitGroup
 		for i, s := range services {
 			wg.Go(func() {
-				if found[i], errs[i] = client.Status(ctx, s); errs[i] != nil {
+				found[i], errs[i] = client.Status(ctx, s)
+				if s.MaxNodes > 0 && errs[i] == nil {
+					nodes[i], errs[i] = client.Nodes(ctx, s)
+				}
+				if errs[i] != nil {
 					errs[i] = fmt.Errorf("%s: %w", s.Name, errs[i])
 				}
 			})
 		}
 		wg.Wait()
 		msg.err = errors.Join(errs...)
-		msg.states = map[string]compose.State{}
+		msg.states, msg.nodes = map[string]compose.State{}, map[string]int{}
 		for i, s := range services {
 			if errs[i] == nil {
-				msg.states[s.Name] = found[i]
+				msg.states[s.Name], msg.nodes[s.Name] = found[i], nodes[i]
 			}
 		}
 		return msg
@@ -162,7 +173,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case statusMsg:
 		if msg.seq >= m.applied {
 			m.applied, m.checked = msg.seq, true
-			m.dockerErr, m.states, m.statusErr = msg.dockerErr, msg.states, msg.err
+			m.dockerErr, m.states, m.nodes, m.statusErr = msg.dockerErr, msg.states, msg.nodes, msg.err
 		}
 		if msg.periodic {
 			return m, tea.Tick(refreshEvery, func(time.Time) tea.Msg { return tickMsg{} })

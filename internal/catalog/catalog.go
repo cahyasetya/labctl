@@ -32,6 +32,12 @@ type Service struct {
 	Compose       []byte // compose file contents
 	ContainerPort int    // what Port leads to inside the container
 	Image         string // replaces the default image if set
+	Note          string // extra advice on connecting
+
+	// Built-in clusters only. Their compose services are called node1, node2 and
+	// so on, with volumes data1, data2 and so on.
+	Nodes    int // how many to create at the first start
+	MaxNodes int
 
 	// Compose service that Shell runs in. For built-in services it can be left
 	// empty if it is the same as Name.
@@ -65,7 +71,8 @@ func All() []Service {
 		{Name: "scylla", Port: 9042, ContainerPort: 9042, Compose: scylla,
 			URL: "127.0.0.1:{port}", Shell: []string{"cqlsh", "127.0.0.1"}},
 		{Name: "scylla-cluster", Port: 9043, ContainerPort: 9042, Compose: scyllaCluster,
-			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"cqlsh", "127.0.0.1"}},
+			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"cqlsh", "127.0.0.1"},
+			Nodes: 3, MaxNodes: 5, Note: "Set your driver to use only this address; the README shows how."},
 		{Name: "kafka", Port: 9092, ContainerPort: 9092, Compose: kafka,
 			URL: "localhost:{port}", Shell: []string{"sh", "-c", "cd /opt/kafka/bin && exec bash"}},
 		{Name: "redis", Port: 6379, ContainerPort: 6379, Compose: redis,

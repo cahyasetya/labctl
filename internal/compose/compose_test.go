@@ -120,6 +120,42 @@ func TestOwnFilesRunFromTheirFolder(t *testing.T) {
 	}
 }
 
+func TestClusterStartsTheNodesItHas(t *testing.T) {
+	cluster := catalog.Service{Name: "c", Nodes: 2, MaxNodes: 5}
+	for volumes, want := range map[string]string{
+		"": "up --detach node1 node2\n",
+		"labctl-c_data1 labctl-c_data2 labctl-c_data3": "up --detach node1 node2 node3\n",
+	} {
+		log := filepath.Join(t.TempDir(), "log")
+		c := fakeDocker(t, `case "$1" in volume) echo "`+volumes+`";; *) echo "$*" >> `+log+`;; esac`)
+		if err := c.Up(context.Background(), cluster); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(log)
+		if err != nil || !strings.HasSuffix(string(b), want) {
+			t.Errorf("volumes %q: got %q, %v", volumes, b, err)
+		}
+	}
+}
+
+func TestNodeStaysIfItCannotHandOverItsData(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	c := fakeDocker(t, `echo "$*" >> `+log+`
+case "$*" in
+*decommission) echo "not enough racks" >&2; exit 1;;
+volume\ ls*) echo labctl-c_data1 labctl-c_data2;;
+inspect*) echo 10.0.0.2;;
+*status) echo "UN 10.0.0.1"; echo "UN 10.0.0.2";;
+esac`)
+	err := c.SetNodes(context.Background(), catalog.Service{Name: "c", MaxNodes: 5, ShellService: "node1"}, 1)
+	if err == nil || !strings.Contains(err.Error(), "remove node2: not enough racks") {
+		t.Fatalf("got %v", err)
+	}
+	if b, _ := os.ReadFile(log); strings.Contains(string(b), " rm ") {
+		t.Fatalf("nothing should be removed:\n%s", b)
+	}
+}
+
 func TestPorts(t *testing.T) {
 	got, err := fakeDocker(t, `echo '{"services":{"a":{"ports":[{"published":"9200","protocol":"tcp"},{"published":"53","protocol":"udp"}]},"b":{"ports":[{"published":"81"},{"target":5}]},"c":{}}}'`).
 		Ports(context.Background(), svc)

@@ -12,8 +12,9 @@ x-node: &node
     start_period: 240s
     start_interval: 3s
 
-# Each node is in its own rack, so a keyspace with replication factor 3 has a
-# copy on every node. Nodes get one core and 750 MB each. They must not wait for
+# The first three nodes are each in their own rack, so a keyspace with
+# replication factor 3 has a copy in every rack. labctl names the nodes to start;
+# plain docker compose starts three. Nodes get one core and 750 MB each. They must not wait for
 # each other to be healthy: after a restart none is until most are up.
 # Programs on this machine can only reach node1, which passes requests on to the
 # others; the README shows how to stop drivers from waiting for the rest. Do not
@@ -50,6 +51,26 @@ services:
     networks:
       default:
         ipv4_address: 10.213.43.13
+  node4:
+    <<: *node
+    profiles: [more]
+    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack1 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.14
+    depends_on: [node1]
+    volumes:
+      - data4:/var/lib/scylla
+    networks:
+      default:
+        ipv4_address: 10.213.43.14
+  node5:
+    <<: *node
+    profiles: [more]
+    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack2 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.15
+    depends_on: [node1]
+    volumes:
+      - data5:/var/lib/scylla
+    networks:
+      default:
+        ipv4_address: 10.213.43.15
 
 networks:
   default:
@@ -61,3 +82,5 @@ volumes:
   data1:
   data2:
   data3:
+  data4:
+  data5:

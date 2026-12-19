@@ -1,7 +1,10 @@
 package tui
 
 import (
+	"context"
+	"fmt"
 	"slices"
+	"strconv"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -33,6 +36,7 @@ func listKeys() []binding {
 		{[]string{"e"}, "[e]xec shell", "open the service's shell", Model.openShell},
 		{[]string{"c"}, "[c]opy URL", "copy the connection URL", Model.copyURL},
 		{[]string{"R"}, "[R]eset", "delete the service's containers and data, after you confirm", Model.askReset},
+		{[]string{"n"}, "", "change the number of nodes (scylla-cluster)", Model.askNodes},
 		{[]string{"?"}, "[?] help", "show this help", func(m Model) (tea.Model, tea.Cmd) {
 			m.help = true
 			return m, nil
@@ -81,6 +85,13 @@ func (m Model) key(key string) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if name := m.sizing; name != "" {
+		m.sizing = ""
+		if n, err := strconv.Atoi(key); err == nil && m.services[m.cursor].Name == name {
+			return m.setNodes(n)
+		}
+		return m, nil
+	}
 	bindings := listKeys()
 	if m.logs != nil {
 		bindings = logKeys()
@@ -124,6 +135,53 @@ func (m Model) askReset() (tea.Model, tea.Cmd) {
 		m.resetting = s.Name
 	}
 	return m, nil
+}
+
+func (m Model) askNodes() (tea.Model, tea.Cmd) {
+	s, state, ok := m.selected()
+	switch {
+	case !ok || m.busy[s.Name] != "":
+	case s.MaxNodes == 0:
+		m.notice = s.Name + " is not a cluster, so its number of nodes cannot change"
+	case m.nodes[s.Name] > 0 && !running(state):
+		m.notice = "Start " + s.Name + " first; its nodes have to pass data to each other"
+	case state == compose.Starting:
+		m.notice = "Wait until " + s.Name + " is ready"
+	default:
+		m.sizing = s.Name
+	}
+	return m, nil
+}
+
+func (m Model) setNodes(n int) (tea.Model, tea.Cmd) {
+	s := &m.services[m.cursor]
+	if n < 1 || n > s.MaxNodes {
+		m.notice = fmt.Sprintf("%s can have 1 to %d nodes", s.Name, s.MaxNodes)
+		return m, nil
+	}
+	have := m.nodes[s.Name]
+	if have == 0 {
+		s.Nodes = n
+		m.notice = fmt.Sprintf("%s will start with %s", s.Name, countNodes(n))
+		return m, nil
+	}
+	if n == have {
+		return m, nil
+	}
+	result := compose.Ready
+	if n > have {
+		result = compose.Starting
+	}
+	return m.run(*s, "resizing", func(ctx context.Context, s catalog.Service) error {
+		return m.client.SetNodes(ctx, s, n)
+	}, result)
+}
+
+func countNodes(n int) string {
+	if n == 1 {
+		return "1 node"
+	}
+	return fmt.Sprintf("%d nodes", n)
 }
 
 func (m Model) openLogs() (tea.Model, tea.Cmd) {

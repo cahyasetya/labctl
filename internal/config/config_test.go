@@ -97,6 +97,23 @@ func TestBadEntriesDoNotHideTheRest(t *testing.T) {
 	}
 }
 
+func TestNodes(t *testing.T) {
+	_, got, err := load(t, "services: {scylla-cluster: {nodes: 5}}")
+	if err != nil || got[2].Name != "scylla-cluster" || got[2].Nodes != 5 {
+		t.Fatalf("got %+v, %v", got[2], err)
+	}
+	for entry, want := range map[string]string{
+		"scylla-cluster: {nodes: 0}":      "between 1 and 5",
+		"scylla-cluster: {nodes: 6}":      "between 1 and 5",
+		"redis: {nodes: 2}":               "only works for scylla-cluster",
+		"mine: {file: app.yml, nodes: 2}": "only works for scylla-cluster",
+	} {
+		if _, _, err := load(t, "services: {"+entry+"}"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v", entry, err)
+		}
+	}
+}
+
 func TestBrokenFileKeepsTheBuiltIns(t *testing.T) {
 	for _, text := range []string{"services: [", "services: [a, b]", "servces: {}"} {
 		if _, got, err := load(t, text); err == nil || len(got) != len(catalog.All()) {

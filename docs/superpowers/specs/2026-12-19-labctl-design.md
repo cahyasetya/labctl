@@ -21,7 +21,8 @@ what each service is: when it is really ready, how to connect, which shell to op
 
 Remote hosts, Kubernetes, multi-node clusters in the catalog, browsing data.
 
-Since v0.1 the catalog also has a three-node Scylla cluster.
+Since v0.1 the catalog also has a Scylla cluster of 1 to 5 nodes. Its volumes
+record how many nodes it has, so labctl keeps no state of its own.
 
 ## Anti-goal
 
