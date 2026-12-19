@@ -164,6 +164,14 @@ func TestPorts(t *testing.T) {
 	}
 }
 
+func TestPortsOfUnusedNodesDoNotCount(t *testing.T) {
+	c := fakeDocker(t, `case "$1" in volume) ;; *) echo '{"services":{"node1":{"ports":[{"published":"1"}]},"node2":{"ports":[{"published":"2"}]},"node3":{"ports":[{"published":"3"}]}}}';; esac`)
+	got, err := c.Ports(context.Background(), catalog.Service{Name: "c", Nodes: 2, MaxNodes: 5})
+	if err != nil || len(got) != 2 || got[1] != 2 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+}
+
 func TestErrorsIncludeStderr(t *testing.T) {
 	err := fakeDocker(t, "echo 'port is already allocated' >&2; exit 1").Up(context.Background(), svc)
 	if err == nil || !strings.Contains(err.Error(), "port is already allocated") {

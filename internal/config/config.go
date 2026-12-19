@@ -104,12 +104,15 @@ func apply(services []catalog.Service, builtins int, name string, node *yaml.Nod
 		}
 		if e.Nodes != nil {
 			if s.MaxNodes == 0 {
-				return services, errors.New("nodes only works for scylla-cluster")
+				return services, errors.New("nodes only works for built-in clusters")
 			}
 			if *e.Nodes < 1 || *e.Nodes > s.MaxNodes {
 				return services, fmt.Errorf("nodes should be between 1 and %d", s.MaxNodes)
 			}
 			s.Nodes = *e.Nodes
+		}
+		if s.PortPerNode && e.Port+s.MaxNodes-1 > 65535 {
+			return services, fmt.Errorf("port should be at most %d, to leave room for a port per node", 65536-s.MaxNodes)
 		}
 		if e.Port != 0 {
 			s.Port = e.Port
@@ -140,7 +143,7 @@ func own(name string, e entry, dir string) (catalog.Service, error) {
 		return s, errors.New("image only works for built-in services; change it in the compose file")
 	}
 	if e.Nodes != nil {
-		return s, errors.New("nodes only works for scylla-cluster")
+		return s, errors.New("nodes only works for built-in clusters")
 	}
 	path := e.File
 	if rest, ok := strings.CutPrefix(path, "~/"); ok {

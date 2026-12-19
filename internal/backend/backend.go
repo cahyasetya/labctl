@@ -45,6 +45,32 @@ func (b *Backend) Up(ctx context.Context, s catalog.Service) error {
 	if err != nil {
 		return err
 	}
+	if err := b.checkPorts(ctx, s, ports); err != nil {
+		return err
+	}
+	return b.Client.Up(ctx, s)
+}
+
+// SetNodes resizes a cluster, unless something else is using a port that a new
+// node needs.
+func (b *Backend) SetNodes(ctx context.Context, s catalog.Service, nodes int) error {
+	if s.PortPerNode {
+		have, err := b.Nodes(ctx, s)
+		if err != nil {
+			return err
+		}
+		var ports []int
+		for i := have; i < nodes; i++ {
+			ports = append(ports, s.Port+i)
+		}
+		if err := b.checkPorts(ctx, s, ports); err != nil {
+			return err
+		}
+	}
+	return b.Client.SetNodes(ctx, s, nodes)
+}
+
+func (b *Backend) checkPorts(ctx context.Context, s catalog.Service, ports []int) error {
 	for _, port := range ports {
 		if !portInUse(port) {
 			continue
@@ -61,7 +87,7 @@ func (b *Backend) Up(ctx context.Context, s catalog.Service) error {
 		}
 		return fmt.Errorf("port %d is already in use by %s", port, holder)
 	}
-	return b.Client.Up(ctx, s)
+	return nil
 }
 
 func portInUse(port int) bool {

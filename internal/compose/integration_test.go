@@ -34,11 +34,10 @@ var probes = map[string]struct{ write, read string }{
 		`docker exec $C cqlsh 127.0.0.1 -e "create keyspace k with replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 3}; create table k.kept (v int primary key); insert into k.kept (v) values (42)"`,
 		`docker exec $P-node3-1 cqlsh 127.0.0.1 -e "consistency all; select v from k.kept" | grep -ow 42`,
 	},
-	// Written through the listener for this machine, read from another
-	// container through the internal one.
-	"kafka": {
-		`echo 42 | docker exec -i $C /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 --topic kept`,
-		`docker run --rm --network ${P}_default $(docker inspect -f '{{.Config.Image}}' $C) /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:29092 --topic kept --from-beginning --max-messages 1 --timeout-ms 30000`,
+	// A copy on every broker, written through one and read through another.
+	"redpanda": {
+		`docker exec $C rpk -X brokers=node1:29092 topic create kept -r 3 && echo 42 | docker exec -i $C rpk -X brokers=node1:29092 topic produce kept`,
+		`docker exec $P-node3-1 rpk -X brokers=node3:29092 topic consume kept -n 1 -f '%v'`,
 	},
 }
 

@@ -38,7 +38,7 @@ func (m Model) render() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  docker: %s\n\n", bold.Render("labctl"), m.dockerStatus())
-	b.WriteString(faint.Render(fmt.Sprintf("  %-14s %-11s %-17s %s", "SERVICE", "STATUS", "LOCAL ADDRESS", "MEM")) + "\n")
+	b.WriteString(faint.Render(fmt.Sprintf("  %-14s %-11s %-20s %s", "SERVICE", "STATUS", "LOCAL ADDRESS", "MEM")) + "\n")
 	for i, s := range m.services {
 		cursor := " "
 		if i == m.cursor {
@@ -51,8 +51,11 @@ func (m Model) render() string {
 		address := "-"
 		if p := m.port(s); p != 0 {
 			address = "127.0.0.1:" + strconv.Itoa(p)
+			if n := m.nodeCount(s); s.PortPerNode && n > 1 {
+				address += "-" + strconv.Itoa(p+n-1)
+			}
 		}
-		fmt.Fprintf(&b, "%s %-14s %s %-17s %s\n", cursor, s.Name, m.status(s.Name), address, memory)
+		fmt.Fprintf(&b, "%s %-14s %s %-20s %s\n", cursor, s.Name, m.status(s.Name), address, memory)
 	}
 	if len(m.services) > 0 {
 		b.WriteString(m.renderSelected(m.services[m.cursor]))
@@ -87,17 +90,13 @@ func (m Model) renderSelected(s catalog.Service) string {
 		if state, known := m.states[s.Name]; known && !running(state) {
 			label = "Once started, local apps connect to"
 		}
-		fmt.Fprintf(&b, "\n%s: %s\n", label, bold.Render(s.Address(m.port(s))))
+		fmt.Fprintf(&b, "\n%s: %s\n", label, bold.Render(s.Addresses(m.port(s), m.nodeCount(s))))
 		if s.Note != "" {
-			b.WriteString(faint.Render(s.Note) + "\n")
+			b.WriteString(faint.Render(s.Advice(m.port(s))) + "\n")
 		}
 	}
 	if s.MaxNodes > 0 {
-		n := m.nodes[s.Name]
-		if n == 0 {
-			n = s.Nodes
-		}
-		fmt.Fprintf(&b, "%s, press n to change\n", countNodes(n))
+		fmt.Fprintf(&b, "%s, press n to change\n", countNodes(m.nodeCount(s)))
 	}
 	return b.String()
 }

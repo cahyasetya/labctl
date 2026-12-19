@@ -36,7 +36,7 @@ func listKeys() []binding {
 		{[]string{"e"}, "[e]xec shell", "open the service's shell", Model.openShell},
 		{[]string{"c"}, "[c]opy URL", "copy the connection URL", Model.copyURL},
 		{[]string{"R"}, "[R]eset", "delete the service's containers and data, after you confirm", Model.askReset},
-		{[]string{"n"}, "", "change the number of nodes (scylla-cluster)", Model.askNodes},
+		{[]string{"n"}, "", "change a cluster's number of nodes", Model.askNodes},
 		{[]string{"?"}, "[?] help", "show this help", func(m Model) (tea.Model, tea.Cmd) {
 			m.help = true
 			return m, nil
@@ -220,5 +220,5 @@ func (m Model) copyURL() (tea.Model, tea.Cmd) {
 		m.notice = "No URL is set for " + s.Name + "; add one in the config file"
 		return m, nil
 	}
-	return m, m.copy(s.Address(m.port(s)))
+	return m, m.copy(s.Addresses(m.port(s), m.nodeCount(s)))
 }
