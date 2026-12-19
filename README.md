@@ -3,14 +3,16 @@
 A terminal app for running local dev infrastructure (Postgres, ScyllaDB, Kafka,
 Redis) on Docker.
 
-**Status:** early. It runs Postgres, ScyllaDB, Kafka and Redis; your own
-services come next. Progress is
-tracked in the repo's GitHub milestones.
-
 ## Requirements
 
 - Go (the version in `go.mod`; newer Go installs fetch it automatically)
 - Docker with Compose v2
+
+## Install
+
+Download the file for your system from the repo's releases, unpack it, and put
+`labctl` on your `PATH`. Or build it from a clone with `make build`, which
+writes `bin/labctl`.
 
 ## Keys
 
@@ -21,7 +23,39 @@ tracked in the repo's GitHub milestones.
 | `e` | open its shell: `psql`, `cqlsh`, `redis-cli`, or `bash` for Kafka |
 | `c` | copy its connection URL |
 | `R` | reset: delete its containers and data, after you confirm |
+| `?` | list every key |
 | `q` | quit; services keep running |
+
+## Config
+
+Optional, in `~/.config/labctl/config.yaml` (or under `$XDG_CONFIG_HOME`).
+Restart labctl after changing it.
+
+```yaml
+services:
+  # Built-in services: change the host port or the image.
+  postgres:
+    port: 5433
+    image: postgres:16-alpine
+
+  # Your own compose files. Only file is required.
+  search:
+    file: ~/code/search/docker-compose.yml
+    port: 9200                     # shown in the list
+    url: http://localhost:{port}   # default: localhost:{port}
+    shell:                         # what the e key opens
+      service: es01                # a service in the compose file
+      command: [bash]              # default: sh
+```
+
+- Your files run under a project named `labctl-<name>`, so their volumes are
+  separate from ones you made by running the file yourself.
+- Services without a healthcheck show `running` instead of `ready`, because
+  labctl cannot tell when they accept connections.
+- Relative paths start from the config file's folder.
+- A database usually cannot open data from another major version. Reset the
+  service after such a change. The built-in Postgres supports images up to 17;
+  18 keeps its data elsewhere.
 
 ## Develop
 

@@ -39,19 +39,27 @@ func (b *Backend) Logs(ctx context.Context, s catalog.Service) (<-chan string, e
 	return b.engine.Logs(ctx, s.Project())
 }
 
-// Up starts a service, unless something else is using its port.
+// Up starts a service, unless something else is using one of its ports.
 func (b *Backend) Up(ctx context.Context, s catalog.Service) error {
-	if portInUse(s.Port) {
-		name, project := b.engine.PortHolder(ctx, s.Port)
-		if name == "" || project != s.Project() {
-			holder := "another process"
-			if name != "" {
-				holder = "container " + name
-			} else if p := processOn(ctx, s.Port); p != "" {
-				holder = p
-			}
-			return fmt.Errorf("port %d is already in use by %s", s.Port, holder)
+	ports, err := b.Ports(ctx, s)
+	if err != nil {
+		return err
+	}
+	for _, port := range ports {
+		if !portInUse(port) {
+			continue
 		}
+		name, project := b.engine.PortHolder(ctx, port)
+		if name != "" && project == s.Project() {
+			continue
+		}
+		holder := "another process"
+		if name != "" {
+			holder = "container " + name
+		} else if p := processOn(ctx, port); p != "" {
+			holder = p
+		}
+		return fmt.Errorf("port %d is already in use by %s", port, holder)
 	}
 	return b.Client.Up(ctx, s)
 }

@@ -15,6 +15,7 @@ const (
 	Stopped   State = "stopped"
 	Starting  State = "starting"
 	Ready     State = "ready"
+	Running   State = "running" // up, but has no healthcheck to say if it is ready
 	Unhealthy State = "unhealthy"
 	Failed    State = "failed"
 )
@@ -54,7 +55,7 @@ func parsePS(out []byte) ([]container, error) {
 // stopped container counts only when nothing else is running, so one-off
 // setup containers do not hide a running service.
 func stateOf(all []container) State {
-	rank := map[State]int{Stopped: 0, Ready: 1, Starting: 2, Unhealthy: 3, Failed: 4}
+	rank := map[State]int{Stopped: 0, Ready: 1, Running: 2, Starting: 3, Unhealthy: 4, Failed: 5}
 	worst := Stopped
 	for _, c := range all {
 		if s := c.state(); rank[s] > rank[worst] {
@@ -72,8 +73,10 @@ func (c container) state() State {
 			return Starting
 		case "unhealthy":
 			return Unhealthy
+		case "healthy":
+			return Ready
 		}
-		return Ready // healthy, or no healthcheck to wait for
+		return Running
 	case "paused":
 		return Unhealthy
 	case "restarting", "dead":

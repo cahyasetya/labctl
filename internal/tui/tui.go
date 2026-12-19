@@ -56,6 +56,8 @@ type Model struct {
 	notice    string
 	resetting string // service waiting for the user to confirm a reset
 	logs      *logView
+	help      bool
+	configErr error
 }
 
 type (
@@ -85,15 +87,16 @@ type (
 	}
 )
 
-// New returns the initial model.
-func New(client Client, services []catalog.Service) Model {
+// New returns the initial model. configErr is shown until the app closes.
+func New(client Client, services []catalog.Service, configErr error) Model {
 	return Model{
-		client:   client,
-		services: services,
-		changes:  client.Changes(),
-		copy:     copyText,
-		states:   map[string]compose.State{},
-		busy:     map[string]string{},
+		client:    client,
+		services:  services,
+		changes:   client.Changes(),
+		copy:      copyText,
+		states:    map[string]compose.State{},
+		busy:      map[string]string{},
+		configErr: configErr,
 	}
 }
 
@@ -201,76 +204,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) key(key string) (tea.Model, tea.Cmd) {
-	if key == "ctrl+c" {
-		return m, tea.Quit
-	}
-	if m.logs != nil {
-		switch key {
-		case "q", "esc", "l":
-			m.logs.cancel()
-			m.logs = nil
-		default:
-			m.logs.key(key, m.logRows())
-		}
-		return m, nil
-	}
-	m.notice = ""
-	if m.resetting != "" {
-		name := m.resetting
-		m.resetting = ""
-		if s := m.services[m.cursor]; key == "y" && s.Name == name {
-			return m.run(s, "resetting", m.client.Reset, compose.Stopped)
-		}
-		return m, nil
-	}
-	switch key {
-	case "q":
-		return m, tea.Quit
-	case "up", "k":
-		m.cursor = max(m.cursor-1, 0)
-		return m, nil
-	case "down", "j":
-		m.cursor = max(min(m.cursor+1, len(m.services)-1), 0)
-		return m, nil
-	}
-
-	if len(m.services) == 0 {
-		return m, nil
-	}
-	s := m.services[m.cursor]
-	if key == "c" {
-		return m, m.copy(s.Address(m.port(s)))
-	}
-	state, known := m.states[s.Name]
-	if !known || m.busy[s.Name] != "" {
-		return m, nil
-	}
-	running := state != compose.Stopped && state != compose.Failed
-	switch key {
-	case "s":
-		if running {
-			return m.run(s, "stopping", m.client.Down, compose.Stopped)
-		}
-		return m.run(s, "starting", m.client.Up, compose.Starting)
-	case "R":
-		m.resetting = s.Name
-	case "e":
-		if !running {
-			m.notice = "Start " + s.Name + " to open its shell"
-			return m, nil
-		}
-		m.actionErr = nil
-		return m, tea.ExecProcess(m.client.Shell(s), func(err error) tea.Msg { return shellMsg{s.Name, err} })
-	case "l":
-		m.actionErr = nil
-		m.seq++ // also a unique number for the view
-		m.logs = newLogView(m.seq, s.Name)
-		return m, m.logs.open(m.client, s)
-	}
-	return m, nil
-}
-
 // run starts an action on a service in the background.
 func (m Model) run(s catalog.Service, label string, act func(context.Context, catalog.Service) error, result compose.State) (tea.Model, tea.Cmd) {
 	if m.busy[s.Name] != "" {
@@ -285,7 +218,7 @@ func (m Model) run(s catalog.Service, label string, act func(context.Context, ca
 
 // port is the host port the service is on, or would be on once started.
 func (m Model) port(s catalog.Service) int {
-	if p := m.details[s.Project()].Ports[s.Port]; p != 0 {
+	if p := m.details[s.Project()].Ports[s.ContainerPort]; p != 0 {
 		return p
 	}
 	return s.Port

@@ -25,7 +25,6 @@ func TestLiveDataFromRedis(t *testing.T) {
 			s = c
 		}
 	}
-	s.Compose = bytes.Replace(s.Compose, []byte("127.0.0.1:6379:"), []byte("127.0.0.1:16379:"), 1)
 	s.Compose = bytes.Replace(s.Compose, []byte("\n  redis:\n"), []byte("\n  live-redis:\n"), 1)
 	s.Name = "live-redis"
 	s.Port = 16379

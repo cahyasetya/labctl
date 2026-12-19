@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -28,6 +29,9 @@ func (m Model) View() tea.View {
 }
 
 func (m Model) render() string {
+	if m.help {
+		return renderHelp()
+	}
 	if m.logs != nil {
 		return m.renderLogs()
 	}
@@ -43,13 +47,18 @@ func (m Model) render() string {
 		if d := m.details[s.Project()]; d.Memory > 0 && m.states[s.Name] != compose.Stopped {
 			memory = size(d.Memory)
 		}
-		fmt.Fprintf(&b, "%s %-14s %s %-7d %s\n", cursor, s.Name, m.status(s.Name), m.port(s), memory)
+		port := "-"
+		if p := m.port(s); p != 0 {
+			port = strconv.Itoa(p)
+		}
+		fmt.Fprintf(&b, "%s %-14s %s %-7s %s\n", cursor, s.Name, m.status(s.Name), port, memory)
 	}
 	if len(m.services) > 0 {
-		s := m.services[m.cursor]
-		b.WriteString("\n" + s.Address(m.port(s)) + "\n")
+		if s := m.services[m.cursor]; s.URL != "" {
+			b.WriteString("\n" + s.Address(m.port(s)) + "\n")
+		}
 	}
-	for _, err := range []error{m.actionErr, m.statusErr} {
+	for _, err := range []error{m.actionErr, m.statusErr, m.configErr} {
 		if err != nil {
 			b.WriteString("\n" + red.Width(m.width).Render(err.Error()) + "\n")
 		}
@@ -57,13 +66,38 @@ func (m Model) render() string {
 	if m.notice != "" {
 		b.WriteString("\n" + m.notice + "\n")
 	}
-	help := "[s]tart/stop  [l]ogs  [e]xec shell  [c]opy URL  [R]eset  [q]uit"
+	help := hints(listKeys())
 	if m.resetting != "" {
 		b.WriteString("\n" + yellow.Render("Reset "+m.resetting+"? This deletes all its data.") + "\n")
 		help = "[y] reset  [any other key] cancel"
 	}
 	b.WriteString("\n" + faint.Render(help) + "\n")
 	return b.String()
+}
+
+func hints(bindings []binding) string {
+	var all []string
+	for _, b := range bindings {
+		if b.hint != "" {
+			all = append(all, b.hint)
+		}
+	}
+	return strings.Join(all, "  ")
+}
+
+func renderHelp() string {
+	var b strings.Builder
+	for _, part := range []struct {
+		title string
+		keys  []binding
+	}{{"Services", listKeys()}, {"Logs", logKeys()}} {
+		b.WriteString(bold.Render(part.title) + "\n")
+		for _, k := range part.keys {
+			fmt.Fprintf(&b, "  %-18s %s\n", strings.Join(k.keys, ", "), k.help)
+		}
+		b.WriteString("\n")
+	}
+	return b.String() + faint.Render("[any key] back")
 }
 
 // logRows is how many rows the log view has for log lines.
@@ -85,7 +119,7 @@ func (m Model) renderLogs() string {
 		rows = append(rows, "")
 	}
 	return fmt.Sprintf("%s  %s\n\n%s\n\n%s", bold.Render(l.service+" logs"), state, strings.Join(rows, "\n"),
-		faint.Render("[↑/↓ PgUp/PgDn] scroll  [g] oldest  [G] follow  [q] back"))
+		faint.Render(hints(logKeys())))
 }
 
 func (m Model) dockerStatus() string {
@@ -105,7 +139,7 @@ func (m Model) dockerStatus() string {
 func (m Model) status(name string) string {
 	text, style := string(m.states[name]), faint
 	switch m.states[name] {
-	case compose.Ready:
+	case compose.Ready, compose.Running:
 		style = green
 	case compose.Starting:
 		style = yellow

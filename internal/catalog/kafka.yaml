@@ -1,8 +1,9 @@
+# labctl sets LABCTL_IMAGE and LABCTL_PORT from the user's config file.
 name: labctl-kafka
 
 services:
   kafka:
-    image: apache/kafka:4.4.0
+    image: ${LABCTL_IMAGE:-apache/kafka:4.4.0}
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -11,7 +12,7 @@ services:
       # Clients on this machine use localhost:9092. Containers that join the
       # labctl-kafka_default network use kafka:29092.
       KAFKA_LISTENERS: HOST://:9092,INTERNAL://:29092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:${LABCTL_PORT:-9092},INTERNAL://kafka:29092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_LOG_DIRS: /var/lib/kafka/data
@@ -24,12 +25,13 @@ services:
       KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
     ports:
-      - "127.0.0.1:9092:9092"
+      - "127.0.0.1:${LABCTL_PORT:-9092}:9092"
     volumes:
       - data:/var/lib/kafka/data
     healthcheck:
-      # Starts a JVM each time, so check often only while starting.
-      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx128m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"]
+      # Starts a JVM each time, so check often only while starting. Uses the
+      # internal listener because the other one advertises the host port.
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx128m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:29092"]
       interval: 15s
       timeout: 10s
       retries: 4
