@@ -15,11 +15,15 @@ import (
 type fake struct {
 	pingErr, upErr error
 	state          compose.State
+	statusErrFor   string // service whose status cannot be read
 	ups, downs     int
 }
 
 func (f *fake) Ping(context.Context) error { return f.pingErr }
-func (f *fake) Status(context.Context, catalog.Service) (compose.State, error) {
+func (f *fake) Status(_ context.Context, s catalog.Service) (compose.State, error) {
+	if s.Name == f.statusErrFor {
+		return "", errors.New("no status")
+	}
 	return f.state, nil
 }
 func (f *fake) Up(context.Context, catalog.Service) error   { f.ups++; return f.upErr }
@@ -110,6 +114,12 @@ func TestFailedStartIsShownAndCanBeRetried(t *testing.T) {
 	if strings.Contains(m.render(), "allocated") {
 		t.Fatal("retrying should clear the old error")
 	}
+}
+
+func TestOneBadStatusDoesNotHideTheOthers(t *testing.T) {
+	m := loaded(&fake{state: compose.Ready, statusErrFor: "one"})
+	wantScreen(t, m, "one: no status")
+	wantScreen(t, m, "ready")
 }
 
 func TestDockerGoesAwayAndComesBack(t *testing.T) {

@@ -3,7 +3,8 @@
 A terminal app for running local dev infrastructure (Postgres, ScyllaDB, Kafka,
 Redis) on Docker.
 
-**Status:** early. It can start and stop Postgres; more services come next. Progress is
+**Status:** early. It can start and stop Postgres, ScyllaDB, Kafka and Redis;
+logs, shells and more come next. Progress is
 tracked in the repo's GitHub milestones.
 
 ## Requirements
@@ -16,7 +17,7 @@ tracked in the repo's GitHub milestones.
 ```sh
 make run     # start the app
 make test    # run the tests
-make integration  # start a real Postgres (needs Docker, port 5432 free)
+make integration  # start every service for real (needs Docker and free ports)
 make check   # everything CI runs
 make build   # build bin/labctl
 ```
