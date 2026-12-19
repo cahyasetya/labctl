@@ -98,7 +98,7 @@ func (e *Engine) Details(ctx context.Context) (map[string]Details, error) {
 		if sharesNetwork(c) { // Docker repeats the numbers of the one it shares
 			u.Network, u.NetIn, u.NetOut = false, 0, 0
 		}
-		d.Usage = d.Usage.plus(u)
+		d.Usage = d.Usage.Plus(u)
 		for _, n := range c.Names {
 			d.Containers[strings.TrimPrefix(n, "/")] = u
 		}

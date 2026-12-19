@@ -40,6 +40,9 @@ func (m Model) render() string {
 	if m.list != nil {
 		return m.renderNodes()
 	}
+	if m.dash != nil {
+		return m.renderDashboard()
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  docker: %s\n\n", bold.Render("labctl"), m.dockerStatus())
 	b.WriteString(faint.Render(fmt.Sprintf("  %-14s %-11s %-21s %-6s %s", "SERVICE", "STATUS", "LOCAL ADDRESS", "CPU", "MEM")) + "\n")
@@ -79,7 +82,7 @@ func (m Model) render() string {
 		b.WriteString("\n" + yellow.Render(fmt.Sprintf("How many nodes should %s have? Each can use up to 750 MB.", s.Name)) + "\n")
 		help = fmt.Sprintf("[1-%d] set  [any other key] cancel", s.MaxNodes)
 	}
-	b.WriteString("\n" + faint.Render(help) + "\n")
+	b.WriteString("\n" + faint.Width(m.width).Render(help) + "\n")
 	return b.String()
 }
 
@@ -120,7 +123,7 @@ func renderHelp() string {
 	for _, part := range []struct {
 		title string
 		keys  []binding
-	}{{"Services", listKeys()}, {"Nodes", nodeKeys()}, {"Logs", logKeys()}} {
+	}{{"Services", listKeys()}, {"Nodes", nodeKeys()}, {"Dashboard", dashboardKeys()}, {"Logs", logKeys()}} {
 		b.WriteString(bold.Render(part.title) + "\n")
 		for _, k := range part.keys {
 			fmt.Fprintf(&b, "  %-18s %s\n", strings.Join(k.keys, ", "), k.help)

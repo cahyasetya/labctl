@@ -32,6 +32,7 @@ func listKeys() []binding {
 			return m, nil
 		}},
 		{[]string{"enter"}, "[enter] nodes", "list the service's nodes, to open a shell on one", Model.openNodes},
+		{[]string{"d"}, "[d]ashboard", "show live graphs of what services use", Model.openDashboard},
 		{[]string{"s"}, "[s]tart/stop", "start or stop the service", Model.toggle},
 		{[]string{"l"}, "[l]ogs", "follow the service's logs", Model.openLogs},
 		{[]string{"e"}, "[e]xec", "open the service's client, such as psql", Model.openShell},
@@ -98,6 +99,8 @@ func (m Model) key(key string) (tea.Model, tea.Cmd) {
 		bindings = logKeys()
 	} else if m.list != nil {
 		bindings = nodeKeys()
+	} else if m.dash != nil {
+		bindings = dashboardKeys()
 	}
 	for _, b := range bindings {
 		if slices.Contains(b.keys, key) {
