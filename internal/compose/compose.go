@@ -129,6 +129,11 @@ func (c *Client) SetNodes(ctx context.Context, s catalog.Service, nodes int) err
 	if nodes > have {
 		return c.up(ctx, s, nodes)
 	}
+	if s.Redpanda && nodes < have {
+		if err := c.checkCopies(ctx, s, nodes); err != nil {
+			return err
+		}
+	}
 	for i := have; i > nodes; i-- {
 		if err := c.removeNode(ctx, s, i); err != nil {
 			return fmt.Errorf("remove node%d: %w", i, err)
@@ -139,8 +144,23 @@ func (c *Client) SetNodes(ctx context.Context, s catalog.Service, nodes int) err
 
 func (c *Client) removeNode(ctx context.Context, s catalog.Service, i int) error {
 	node := fmt.Sprintf("node%d", i)
-	container := s.Project() + "-" + node + "-1"
-	// The node may have left already, if labctl was closed half way.
+	leave := c.leaveScylla
+	if s.Redpanda {
+		leave = c.leaveRedpanda
+	}
+	if err := leave(ctx, s, s.Project()+"-"+node+"-1"); err != nil {
+		return err
+	}
+	if _, err := c.compose(ctx, s, "rm", "--stop", "--force", node); err != nil {
+		return err
+	}
+	_, err := c.docker(ctx, "volume", "rm", fmt.Sprintf("%s_data%d", s.Project(), i))
+	return err
+}
+
+// leaveScylla makes a node hand over its data and leave the cluster. It does
+// nothing if the node has left already, as when labctl was closed half way.
+func (c *Client) leaveScylla(ctx context.Context, s catalog.Service, container string) error {
 	ip, err := c.docker(ctx, "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container)
 	if err != nil {
 		return err
@@ -153,16 +173,13 @@ func (c *Client) removeNode(ctx context.Context, s catalog.Service, i int) error
 	if err != nil {
 		return err
 	}
-	if slices.Contains(strings.Fields(string(members)), address) {
-		if _, err := c.docker(ctx, "exec", container, "nodetool", "decommission"); err != nil {
-			return err
-		}
+	if !slices.Contains(strings.Fields(string(members)), address) {
+		return nil
 	}
-	if _, err := c.compose(ctx, s, "rm", "--stop", "--force", node); err != nil {
-		return err
+	if _, err := c.docker(ctx, "exec", container, "nodetool", "decommission"); err != nil {
+		return fmt.Errorf("it stays, because the other nodes cannot take over its data: %w", err)
 	}
-	_, err = c.docker(ctx, "volume", "rm", fmt.Sprintf("%s_data%d", s.Project(), i))
-	return err
+	return nil
 }
 
 // Down stops a service and removes its containers. Volumes are kept.

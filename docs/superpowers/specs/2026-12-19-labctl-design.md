@@ -10,7 +10,7 @@ what each service is: when it is really ready, how to connect, which shell to op
 
 ## Goals
 
-- Built-in catalog: Postgres, ScyllaDB, Kafka, Redis. Single-node by default.
+- Built-in catalog: Postgres, ScyllaDB, Redpanda (for Kafka clients), Redis.
 - "Ready" means the service accepts connections, not that its container is up.
 - Copy the connection URL; open `psql`, `cqlsh` or `redis-cli` directly.
 - Data survives stop and restart. Only Reset wipes it, after confirmation.
@@ -21,7 +21,8 @@ what each service is: when it is really ready, how to connect, which shell to op
 
 Remote hosts, Kubernetes, multi-node clusters in the catalog, browsing data.
 
-Since v0.1 the catalog also has a Scylla cluster of 1 to 5 nodes. Its volumes
+Since v0.1 Redpanda has replaced Kafka, because it takes less than half the
+memory. The catalog also has a Scylla cluster of 1 to 5 nodes. Its volumes
 record how many nodes it has, so labctl keeps no state of its own.
 
 ## Anti-goal
@@ -49,7 +50,7 @@ Language: Go with Bubble Tea v2, following the earlier `tui-app` project.
  SERVICE        STATUS     PORT    MEM
  > postgres     ready      5432    84M
    scylla       starting   9042    1.1G
-   kafka        stopped    9092    -
+   redpanda     stopped    9092    -
    redis        stopped    6379    -
  ---------------------------------------------------
  postgres://dev:dev@localhost:5432/dev

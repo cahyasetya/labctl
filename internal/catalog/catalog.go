@@ -38,6 +38,7 @@ type Service struct {
 	// so on, with volumes data1, data2 and so on.
 	Nodes    int // how many to create at the first start
 	MaxNodes int
+	Redpanda bool // nodes leave the Redpanda way instead of the Scylla way
 	// Each node has its own host port, counting up from Port. Otherwise only the
 	// first node can be reached.
 	PortPerNode bool
@@ -98,7 +99,7 @@ func All() []Service {
 			Nodes: 3, MaxNodes: 5, Note: "Set your driver to use only this address; the README shows how."},
 		{Name: "redpanda", Port: 9092, ContainerPort: 9092, Compose: redpanda,
 			URL: "localhost:{port}", ShellService: "node1", Shell: []string{"env", "RPK_BROKERS=node1:29092", "bash"},
-			Nodes: 3, MaxNodes: 5, PortPerNode: true, Note: "Works with any Kafka client."},
+			Nodes: 3, MaxNodes: 5, Redpanda: true, PortPerNode: true, Note: "Works with any Kafka client."},
 		{Name: "redis", Port: 6379, ContainerPort: 6379, Compose: redis,
 			URL: "redis://localhost:{port}", Shell: []string{"redis-cli"}},
 	}
