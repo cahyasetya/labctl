@@ -16,11 +16,21 @@ type Usage struct {
 	Network             bool    // false if it uses another container's network
 	NetIn, NetOut       uint64  // bytes per second
 	DiskRead, DiskWrite uint64  // bytes per second
+	Processes           uint64
+	Cores               int    // how many it can use
+	MemoryLimit         uint64 // bytes
 }
 
-func (u Usage) plus(v Usage) Usage {
-	return Usage{u.CPU + v.CPU, u.Memory + v.Memory, u.Network || v.Network,
-		u.NetIn + v.NetIn, u.NetOut + v.NetOut, u.DiskRead + v.DiskRead, u.DiskWrite + v.DiskWrite}
+// Plus is what both use together.
+func (u Usage) Plus(v Usage) Usage {
+	return Usage{
+		CPU: u.CPU + v.CPU, Memory: u.Memory + v.Memory, Network: u.Network || v.Network,
+		NetIn: u.NetIn + v.NetIn, NetOut: u.NetOut + v.NetOut,
+		DiskRead: u.DiskRead + v.DiskRead, DiskWrite: u.DiskWrite + v.DiskWrite,
+		Processes: u.Processes + v.Processes,
+		// Containers share the machine, so these do not add up.
+		Cores: max(u.Cores, v.Cores), MemoryLimit: max(u.MemoryLimit, v.MemoryLimit),
+	}
 }
 
 // usageOf returns the newest usage of a container. The first call starts
@@ -68,7 +78,8 @@ func (e *Engine) watch(cli *client.Client, id string) {
 // usageBetween works out usage from two samples in a row. last is empty for the
 // first one, and now is empty while the container is stopped.
 func usageBetween(last, now container.StatsResponse) Usage {
-	u := Usage{Memory: now.MemoryStats.Usage, Network: len(now.Networks) > 0}
+	u := Usage{Memory: now.MemoryStats.Usage, Network: len(now.Networks) > 0, Processes: now.PidsStats.Current,
+		Cores: int(now.CPUStats.OnlineCPUs), MemoryLimit: now.MemoryStats.Limit}
 	// Leave out file cache that can be dropped, as `docker stats` does.
 	if cache := now.MemoryStats.Stats["inactive_file"]; cache < u.Memory {
 		u.Memory -= cache

@@ -67,6 +67,8 @@ type Model struct {
 	nodes     map[string]int // nodes that each created cluster has
 	logs      *logView
 	list      *nodeList
+	dash      *dashboard
+	history   map[string][]sample // of recent usage
 	help      bool
 	configErr error
 }
@@ -108,6 +110,7 @@ func New(client Client, services []catalog.Service, configErr error) Model {
 		copy:      copyText,
 		states:    map[string]compose.State{},
 		busy:      map[string]string{},
+		history:   map[string][]sample{},
 		configErr: configErr,
 	}
 }
@@ -175,6 +178,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.refresh(false), m.waitForChange)
 	case detailsMsg:
 		m.details = msg
+		if msg != nil { // nil if Docker did not answer
+			m.record(time.Now(), msg)
+		}
 		return m, tea.Tick(usageEvery, func(time.Time) tea.Msg { return detailsTickMsg{} })
 	case statusMsg:
 		if msg.seq >= m.applied {

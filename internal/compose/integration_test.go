@@ -27,6 +27,10 @@ var probes = map[string]struct{ write, read string }{
 		`docker exec $C psql postgres://dev:dev@haproxy:5432/dev -c "create table kept (v int)" -c "insert into kept values (42)"`,
 		`docker exec $C psql postgres://dev:dev@haproxy:5433/dev -tAc "select v from kept where pg_is_in_recovery()"`,
 	},
+	"grafana": {
+		`docker exec $C curl -fsS -H 'Content-Type: application/json' -d '{"uid":"kept","title":"42"}' localhost:3000/api/folders`,
+		`docker exec $C curl -fsS localhost:3000/api/folders/kept | grep -o '"title":"42"' | grep -o 42`,
+	},
 	"redis": {
 		`docker exec $C redis-cli set kept 42`,
 		`docker exec $C redis-cli get kept`,

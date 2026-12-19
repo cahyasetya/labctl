@@ -6,10 +6,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os/exec"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/cahyasetya/labctl/internal/catalog"
@@ -20,11 +22,12 @@ import (
 // Backend runs services with compose and reads live data from the engine.
 type Backend struct {
 	*compose.Client
-	engine *engine.Engine
+	engine    *engine.Engine
+	metricsMu sync.Mutex // one update of Grafana at a time
 }
 
 // New returns a backend. Docker does not have to be running yet.
-func New() *Backend { return &Backend{compose.New(), &engine.Engine{}} }
+func New() *Backend { return &Backend{Client: compose.New(), engine: &engine.Engine{}} }
 
 // Details returns live information by compose project.
 func (b *Backend) Details(ctx context.Context) (map[string]engine.Details, error) {
@@ -49,7 +52,27 @@ func (b *Backend) Up(ctx context.Context, s catalog.Service) error {
 	if err := b.checkPorts(ctx, s, ports); err != nil {
 		return err
 	}
-	return b.Client.Up(ctx, s)
+	if err := b.Client.Up(ctx, s); err != nil {
+		return err
+	}
+	return b.updateMetrics(ctx)
+}
+
+// Down stops a service and keeps its data.
+func (b *Backend) Down(ctx context.Context, s catalog.Service) error {
+	return b.remove(ctx, s, b.Client.Down)
+}
+
+// Reset removes a service and its data.
+func (b *Backend) Reset(ctx context.Context, s catalog.Service) error {
+	return b.remove(ctx, s, b.Client.Reset)
+}
+
+func (b *Backend) remove(ctx context.Context, s catalog.Service, act func(context.Context, catalog.Service) error) error {
+	if err := b.leaveNetwork(ctx, s); err != nil {
+		return err
+	}
+	return errors.Join(act(ctx, s), b.updateMetrics(ctx))
 }
 
 // SetNodes resizes a cluster, unless something else is using a port that a new
@@ -68,7 +91,7 @@ func (b *Backend) SetNodes(ctx context.Context, s catalog.Service, nodes int) er
 			return err
 		}
 	}
-	return b.Client.SetNodes(ctx, s, nodes)
+	return errors.Join(b.Client.SetNodes(ctx, s, nodes), b.updateMetrics(ctx))
 }
 
 func (b *Backend) checkPorts(ctx context.Context, s catalog.Service, ports []int) error {

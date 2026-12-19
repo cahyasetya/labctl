@@ -1,7 +1,7 @@
 # labctl
 
 A terminal app for running local dev infrastructure (Postgres, ScyllaDB, Redpanda,
-Redis) on Docker.
+Redis, Grafana) on Docker.
 
 ## Requirements
 
@@ -23,6 +23,7 @@ writes `bin/labctl`.
 | Key | Does |
 |---|---|
 | `enter` | list its nodes with their status and role; `e` there opens a shell on one, `l` follows its logs |
+| `d` | live dashboard: graphs of CPU, memory, network and disk |
 | `s` | start or stop the selected service |
 | `l` | follow its logs |
 | `e` | open its shell: `psql`, `cqlsh`, `redis-cli`, or `bash` with `rpk` for Redpanda |
@@ -45,6 +46,24 @@ The list shows the CPU and memory that each service uses now, updated every
 second, with network and disk traffic below for the selected one. Press `enter`
 to see the same for each node. CPU is a percentage of one core, as in
 `docker stats`, so it can go over 100%.
+
+Press `d` for a dashboard with graphs of the last minutes: CPU, memory, network
+and disk, for everything together or the selected service. `enter` goes into its
+containers and `o` puts the busiest first. A wider window shows more time, up to
+10 minutes, counted from when you opened labctl. For longer periods and for what
+happens inside a database, use [Grafana](#grafana).
+
+## Grafana
+
+Start `grafana` and open <http://localhost:3000>; there is no login. Its
+dashboard shows every built-in service that runs, node by node, whichever you
+start first. Numbers arrive within about 20 seconds and are kept for 7 days.
+
+They come from Prometheus, which is part of the service. To make your own graphs,
+use Explore or add a dashboard: every number has a `service` and a `node` label.
+Your own compose files are not read.
+
+If something else uses port 3000, choose another one under [Config](#config).
 
 ## Postgres with failover
 
