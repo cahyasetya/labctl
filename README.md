@@ -27,6 +27,30 @@ writes `bin/labctl`.
 | `?` | list every key |
 | `q` | quit; services keep running |
 
+## Postgres with failover
+
+`postgres-ha` runs three Postgres nodes. [Patroni](https://patroni.readthedocs.io)
+keeps one of them the primary and the others as read-only replicas. Two
+addresses stay the same whichever node is the primary:
+
+- primary: `postgres://dev:dev@localhost:5433/dev`
+- replicas: `postgres://dev:dev@localhost:5434/dev`
+
+To see a failover, find the primary (`Leader`) and stop it:
+
+```sh
+docker exec labctl-postgres-ha-node1-1 chpst -u postgres patronictl -c /etc/patroni.yml list
+docker stop labctl-postgres-ha-node1-1    # if node1 is the leader
+docker start labctl-postgres-ha-node1-1   # comes back as a replica
+```
+
+A replica takes over within a few seconds, or about 20 if you use `docker kill`.
+Open connections break, so your app has to connect again. labctl shows
+`unhealthy` until all three nodes are back. The `e` key needs node1 to be running.
+
+Wait for `ready` before you stop another node. Only a replica that has every
+commit may take over; if there is none, the cluster waits for the old primary.
+
 ## Scylla cluster
 
 `scylla-cluster` starts with three nodes, each in its own rack, so a keyspace
@@ -122,7 +146,7 @@ Restart labctl after changing it.
 services:
   # Built-in services: change the host port or the image.
   postgres:
-    port: 5433
+    port: 5440
     image: postgres:16-alpine
 
   # How many nodes to create at the first start.

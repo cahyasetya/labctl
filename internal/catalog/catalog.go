@@ -12,6 +12,8 @@ import (
 var (
 	//go:embed postgres.yaml
 	postgres []byte
+	//go:embed postgres-ha.yaml
+	postgresHA []byte
 	//go:embed scylla.yaml
 	scylla []byte
 	//go:embed scylla-cluster.yaml
@@ -107,6 +109,9 @@ func All() []Service {
 	return []Service{
 		{Name: "postgres", Port: 5432, ContainerPort: 5432, Compose: postgres,
 			URL: "postgres://dev:dev@localhost:{port}/dev", Shell: []string{"psql", "-U", "dev", "dev"}},
+		{Name: "postgres-ha", Port: 5433, ContainerPort: 5432, Compose: postgresHA,
+			URL: "postgres://dev:dev@localhost:{port}/dev", ShellService: "node1", Shell: []string{"psql", "postgres://dev:dev@haproxy/dev"},
+			Note: "Read-only replicas: postgres://dev:dev@localhost:{port2}/dev"},
 		{Name: "scylla", Port: 9042, ContainerPort: 9042, Compose: scylla,
 			URL: "127.0.0.1:{port}", Shell: []string{"cqlsh", "127.0.0.1"}},
 		{Name: "scylla-cluster", Port: 9043, ContainerPort: 9042, Compose: scyllaCluster,
