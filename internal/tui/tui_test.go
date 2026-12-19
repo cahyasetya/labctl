@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 
 	"github.com/cahyasetya/labctl/internal/catalog"
 	"github.com/cahyasetya/labctl/internal/compose"
+	"github.com/cahyasetya/labctl/internal/engine"
 )
 
 type fake struct {
@@ -17,6 +20,11 @@ type fake struct {
 	state          compose.State
 	statusErrFor   string // service whose status cannot be read
 	ups, downs     int
+	resets         []string
+	details        map[string]engine.Details
+	logs           chan string
+	logCtx         context.Context
+	changes        chan struct{}
 }
 
 func (f *fake) Ping(context.Context) error { return f.pingErr }
@@ -29,10 +37,27 @@ func (f *fake) Status(_ context.Context, s catalog.Service) (compose.State, erro
 func (f *fake) Up(context.Context, catalog.Service) error   { f.ups++; return f.upErr }
 func (f *fake) Down(context.Context, catalog.Service) error { f.downs++; return nil }
 
+func (f *fake) Reset(_ context.Context, s catalog.Service) error {
+	f.resets = append(f.resets, s.Name)
+	return nil
+}
+func (f *fake) Shell(s catalog.Service) *exec.Cmd { return exec.Command("true") }
+func (f *fake) Details(context.Context) (map[string]engine.Details, error) {
+	return f.details, nil
+}
+func (f *fake) Changes() <-chan struct{} { return f.changes }
+func (f *fake) Logs(ctx context.Context, _ catalog.Service) (<-chan string, error) {
+	f.logCtx = ctx
+	return f.logs, nil
+}
+
 // loaded returns a model that has finished its first refresh.
 func loaded(f *fake) Model {
-	m := New(f, []catalog.Service{{Name: "one", Port: 1}, {Name: "two", Port: 2}})
-	m, _ = send(m, m.Init()())
+	m := New(f, []catalog.Service{{Name: "one", Port: 1, URL: "one://%d"}, {Name: "two", Port: 2, URL: "two://%d"}})
+	m.copy = func(s string) tea.Cmd { return func() tea.Msg { return copiedMsg{text: s} } }
+	m, _ = send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, _ = send(m, m.refresh(true)())
+	m, _ = send(m, m.loadDetails())
 	return m
 }
 
@@ -128,7 +153,7 @@ func TestDockerGoesAwayAndComesBack(t *testing.T) {
 	wantScreen(t, m, "ready")
 
 	f.pingErr = errors.New("cannot connect")
-	m, next := send(m, m.refresh())
+	m, next := send(m, m.refresh(true)())
 	wantScreen(t, m, "not running")
 	if strings.Contains(m.render(), "ready") {
 		t.Fatal("old states should not be shown")
@@ -141,6 +166,123 @@ func TestDockerGoesAwayAndComesBack(t *testing.T) {
 	}
 
 	f.pingErr = nil
-	m, _ = send(m, m.refresh())
+	m, _ = send(m, m.refresh(true)())
 	wantScreen(t, m, "ready")
+}
+
+func TestResetNeedsConfirmation(t *testing.T) {
+	f := &fake{state: compose.Ready}
+	for _, key := range []rune{tea.KeyEnter, tea.KeyEscape, 'n', 'q', 'R'} {
+		m, _ := press(loaded(f), 'R')
+		wantScreen(t, m, "Reset one? This deletes all its data.")
+		m, cmd := send(m, tea.KeyPressMsg{Code: key})
+		if cmd != nil || m.resetting != "" {
+			t.Fatalf("%q should cancel", key)
+		}
+	}
+	m, _ := press(loaded(f), 'j')
+	m, _ = press(m, 'R')
+	m, cmd := press(m, 'y')
+	wantScreen(t, m, "resetting")
+	m, _ = send(m, cmd())
+	if len(f.resets) != 1 || f.resets[0] != "two" {
+		t.Fatalf("reset %v, want only two", f.resets)
+	}
+}
+
+func TestURLAndMemoryUseLiveDetails(t *testing.T) {
+	f := &fake{state: compose.Ready, details: map[string]engine.Details{
+		"labctl-one": {Memory: 84 << 20, Ports: map[int]int{1: 5555}},
+		"labctl-two": {Memory: 1181116006},
+	}}
+	m := loaded(f)
+	wantScreen(t, m, "one://5555")
+	wantScreen(t, m, "84M")
+	wantScreen(t, m, "1.1G")
+	m, cmd := press(m, 'c')
+	m, _ = send(m, cmd())
+	wantScreen(t, m, "Copied one://5555")
+}
+
+func TestShellNeedsARunningService(t *testing.T) {
+	m, cmd := press(loaded(&fake{state: compose.Stopped}), 'e')
+	if cmd != nil {
+		t.Fatal("should not open a shell")
+	}
+	wantScreen(t, m, "Start one to open its shell")
+	if _, cmd := press(loaded(&fake{state: compose.Ready}), 'e'); cmd == nil {
+		t.Fatal("should open a shell")
+	}
+}
+
+func TestShellExitCodes(t *testing.T) {
+	for code, reported := range map[int]bool{0: false, 1: false, 130: false, 126: true} {
+		err := exec.Command("sh", "-c", fmt.Sprintf("exit %d", code)).Run()
+		m, _ := send(loaded(&fake{}), shellMsg{"one", err})
+		if got := m.actionErr != nil; got != reported {
+			t.Errorf("exit %d: reported %v, want %v", code, got, reported)
+		}
+	}
+}
+
+func TestLogsFollowScrollAndClose(t *testing.T) {
+	f := &fake{state: compose.Ready, logs: make(chan string, 200)}
+	m, cmd := press(loaded(f), 'l')
+	m, cmd = send(m, cmd())
+	for i := range 100 {
+		f.logs <- fmt.Sprintf("\x1b[31mline-%03d\x1b[0m\r", i)
+	}
+	m, cmd = send(m, cmd())
+	wantScreen(t, m, "line-099")
+	wantScreen(t, m, "following")
+
+	m, _ = press(m, 'k')
+	before := strings.Join(m.logs.visible(80, 20), "\n")
+	f.logs <- "line-100"
+	m, cmd = send(m, cmd())
+	if after := strings.Join(m.logs.visible(80, 20), "\n"); after != before {
+		t.Fatalf("new lines moved the view:\n%s", after)
+	}
+	m, _ = press(m, 'g')
+	if rows := m.logs.visible(80, 20); rows[0] != "line-000" || len(rows) != 20 {
+		t.Fatalf("g should fill the screen from the start, got %q", rows)
+	}
+	m, _ = press(m, 'G')
+	wantScreen(t, m, "line-100")
+
+	m, _ = press(m, 'q')
+	if f.logCtx.Err() == nil {
+		t.Fatal("closing should cancel the log stream")
+	}
+	wantScreen(t, m, "SERVICE")
+	close(f.logs)
+	if _, next := send(m, cmd()); next != nil {
+		t.Fatal("a closed view should stop reading")
+	}
+}
+
+func TestLongLogLinesWrap(t *testing.T) {
+	l := newLogView(1, "one")
+	l.lines = []string{"first", "abcdefghij"}
+	if got := strings.Join(l.visible(4, 3), "|"); got != "abcd|efgh|ij" {
+		t.Fatal(got)
+	}
+}
+
+func TestOldStatusIsDroppedAfterAnAction(t *testing.T) {
+	f := &fake{state: compose.Stopped}
+	m := loaded(f)
+	old := m.refresh(true)() // asked before the service started
+	m, cmd := press(m, 's')
+	f.state = compose.Ready
+	m, refresh := send(m, cmd())
+	m, _ = send(m, refresh())
+	wantScreen(t, m, "ready")
+	m, next := send(m, old)
+	if m.states["one"] != compose.Ready {
+		t.Fatal("an old result replaced a newer one")
+	}
+	if next == nil {
+		t.Fatal("the periodic refresh should go on")
+	}
 }

@@ -66,6 +66,19 @@ func (c *Client) Down(ctx context.Context, s catalog.Service) error {
 	return err
 }
 
+// Reset removes a service's containers and its volumes.
+func (c *Client) Reset(ctx context.Context, s catalog.Service) error {
+	ctx, cancel := context.WithTimeout(ctx, downTimeout)
+	defer cancel()
+	_, err := c.compose(ctx, s, "down", "--volumes")
+	return err
+}
+
+// Shell returns the command that opens the service's interactive shell.
+func (c *Client) Shell(s catalog.Service) *exec.Cmd {
+	return exec.Command(c.bin, append([]string{"exec", "-it", s.Container()}, s.Shell...)...)
+}
+
 func (c *Client) compose(ctx context.Context, s catalog.Service, args ...string) ([]byte, error) {
 	base := []string{
 		"compose",

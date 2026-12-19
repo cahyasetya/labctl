@@ -34,8 +34,8 @@ Locking services inside labctl. Everything must still work with plain
 2. **Docker Engine SDK.** Finer control and event streams, but it means
    reimplementing much of Compose, and user compose files would not just work.
 
-Compose keeps start and stop. In M3 the SDK may be added for read-only live data
-(status events, logs, memory), behind the TUI's `Client` interface.
+Compose does start, stop and reset. The SDK (`internal/engine`) supplies
+read-only live data: change events, logs, memory and published ports.
 
 Language: Go with Bubble Tea v2, following the earlier `tui-app` project.
 
@@ -63,6 +63,8 @@ A proposal; change it as the code teaches you better.
 | `internal/tui` | screens and keys; no direct Docker calls |
 | `internal/catalog` | service definitions and embedded compose files |
 | `internal/compose` | runs `docker compose`, parses its output |
+| `internal/engine` | live data from the Docker SDK |
+| `internal/backend` | joins the two for the TUI, checks for port conflicts |
 
 Rules worth keeping:
 

@@ -3,14 +3,25 @@
 A terminal app for running local dev infrastructure (Postgres, ScyllaDB, Kafka,
 Redis) on Docker.
 
-**Status:** early. It can start and stop Postgres, ScyllaDB, Kafka and Redis;
-logs, shells and more come next. Progress is
+**Status:** early. It runs Postgres, ScyllaDB, Kafka and Redis; your own
+services come next. Progress is
 tracked in the repo's GitHub milestones.
 
 ## Requirements
 
 - Go (the version in `go.mod`; newer Go installs fetch it automatically)
 - Docker with Compose v2
+
+## Keys
+
+| Key | Does |
+|---|---|
+| `s` | start or stop the selected service |
+| `l` | follow its logs |
+| `e` | open its shell: `psql`, `cqlsh`, `redis-cli`, or `bash` for Kafka |
+| `c` | copy its connection URL |
+| `R` | reset: delete its containers and data, after you confirm |
+| `q` | quit; services keep running |
 
 ## Develop
 
