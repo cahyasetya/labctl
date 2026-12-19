@@ -18,6 +18,9 @@ func TestEntriesAreComplete(t *testing.T) {
 			if !strings.Contains(file, "\n  "+s.Name+":\n") {
 				t.Errorf("should define a service called %s", s.Name)
 			}
+			if !strings.HasSuffix(strings.TrimSuffix(s.Address(1234), "/dev"), ":1234") || len(s.Shell) == 0 {
+				t.Errorf("URL or shell missing: %q %q", s.Address(1234), s.Shell)
+			}
 			if !pinned.MatchString(file) {
 				t.Error("image should be pinned to a version")
 			}

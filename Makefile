@@ -11,7 +11,7 @@ test:
 
 # Needs Docker and the catalog's ports free.
 integration:
-	go test -tags integration -count=1 -v -timeout 15m -run KeepsData ./internal/compose
+	go test -tags integration -count=1 -v -timeout 15m ./internal/compose ./internal/backend
 
 fmt:
 	gofmt -w .
