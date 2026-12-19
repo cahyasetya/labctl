@@ -368,7 +368,7 @@ func TestNumberOfNodes(t *testing.T) {
 	wantScreen(t, cluster(&fake{state: compose.Stopped, nodes: 3}), "Start c first")
 	wantScreen(t, cluster(&fake{state: compose.Starting, nodes: 3}), "Wait until c is ready")
 	m, _ = press(loaded(&fake{state: compose.Ready}), 'n')
-	wantScreen(t, m, "one is not a cluster")
+	wantScreen(t, m, "The number of nodes of one cannot change")
 }
 
 func TestEveryBrokerIsListed(t *testing.T) {

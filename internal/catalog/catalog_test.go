@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -28,7 +29,11 @@ func TestEntriesAreComplete(t *testing.T) {
 			if !strings.Contains(file, "healthcheck:") {
 				t.Error("healthcheck missing")
 			}
-			if want := fmt.Sprintf(`"127.0.0.1:${LABCTL_PORT:-%d}:%d"`, s.Port, s.ContainerPort); !strings.Contains(file, want) {
+			inside := strconv.Itoa(s.ContainerPort)
+			if s.ContainerPort == 0 { // the same as on the host, also when the user changes it
+				inside = fmt.Sprintf("${LABCTL_PORT:-%d}", s.Port)
+			}
+			if want := fmt.Sprintf(`"127.0.0.1:${LABCTL_PORT:-%d}:%s"`, s.Port, inside); !strings.Contains(file, want) {
 				t.Errorf("should publish %s", want)
 			}
 		})

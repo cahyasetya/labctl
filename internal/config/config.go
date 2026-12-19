@@ -104,15 +104,15 @@ func apply(services []catalog.Service, builtins int, name string, node *yaml.Nod
 		}
 		if e.Nodes != nil {
 			if s.MaxNodes == 0 {
-				return services, errors.New("nodes only works for built-in clusters")
+				return services, errors.New("its number of nodes cannot change")
 			}
 			if *e.Nodes < 1 || *e.Nodes > s.MaxNodes {
 				return services, fmt.Errorf("nodes should be between 1 and %d", s.MaxNodes)
 			}
 			s.Nodes = *e.Nodes
 		}
-		if s.PortPerNode && e.Port+s.MaxNodes-1 > 65535 {
-			return services, fmt.Errorf("port should be at most %d, to leave room for a port per node", 65536-s.MaxNodes)
+		if n := s.PortCount(); e.Port+n-1 > 65535 {
+			return services, fmt.Errorf("port should be at most %d, because the service also uses the ports after it", 65536-n)
 		}
 		if e.Port != 0 {
 			s.Port = e.Port

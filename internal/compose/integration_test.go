@@ -25,6 +25,16 @@ var probes = map[string]struct{ write, read string }{
 		`docker exec $C redis-cli set kept 42`,
 		`docker exec $C redis-cli get kept`,
 	},
+	// Written through the primary and read from a replica.
+	"redis-sentinel": {
+		`docker exec $C sh -c '` + viaSentinel + ` set kept 42'`,
+		`docker exec $P-node3-1 sh -c 'redis-cli -p $PORT get kept'`,
+	},
+	// Read through a node that sends the client on.
+	"redis-cluster": {
+		`docker exec $C sh -c '` + viaCluster + ` set kept 42'`,
+		`docker exec $P-node6-1 sh -c '` + viaCluster + ` get kept'`,
+	},
 	"scylla": {
 		`docker exec $C cqlsh 127.0.0.1 -e "create keyspace k with replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}; create table k.kept (v int primary key); insert into k.kept (v) values (42)"`,
 		`docker exec $C cqlsh 127.0.0.1 -e "select v from k.kept" | grep -o 42`,

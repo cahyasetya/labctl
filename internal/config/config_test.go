@@ -106,7 +106,10 @@ func TestNodes(t *testing.T) {
 		"scylla-cluster: {nodes: 0}":      "between 1 and 5",
 		"scylla-cluster: {nodes: 6}":      "between 1 and 5",
 		"redpanda: {port: 65533}":         "at most 65531",
-		"redis: {nodes: 2}":               "only works for built-in clusters",
+		"redis-cluster: {port: 65531}":    "at most 65530",
+		"redis-sentinel: {port: 65531}":   "at most 65530",
+		"redis-cluster: {nodes: 3}":       "cannot change",
+		"redis: {nodes: 2}":               "cannot change",
 		"mine: {file: app.yml, nodes: 2}": "only works for built-in clusters",
 	} {
 		if _, _, err := load(t, "services: {"+entry+"}"); err == nil || !strings.Contains(err.Error(), want) {

@@ -2,7 +2,9 @@
 package catalog
 
 import (
+	"bytes"
 	_ "embed"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -18,6 +20,10 @@ var (
 	redpanda []byte
 	//go:embed redis.yaml
 	redis []byte
+	//go:embed redis-sentinel.yaml
+	redisSentinel []byte
+	//go:embed redis-cluster.yaml
+	redisCluster []byte
 )
 
 // Service is something labctl can run: a built-in one, or the user's own
@@ -30,7 +36,7 @@ type Service struct {
 
 	// Built-in services only.
 	Compose       []byte // compose file contents
-	ContainerPort int    // what Port leads to inside the container
+	ContainerPort int    // what Port leads to inside the container; 0 if it is always the same as Port
 	Image         string // replaces the default image if set
 	Note          string // extra advice on connecting, with {port} and {port2}
 
@@ -74,6 +80,15 @@ func fillPorts(text string, port int) string {
 	return strings.NewReplacer("{port}", strconv.Itoa(port), "{port2}", strconv.Itoa(port+1)).Replace(text)
 }
 
+// PortCount is how many ports in a row a built-in service can use, from Port.
+func (s Service) PortCount() int {
+	n := 1
+	for bytes.Contains(s.Compose, fmt.Appendf(nil, "${LABCTL_PORT_%d:", n+1)) {
+		n++
+	}
+	return n
+}
+
 // Addresses is the connection URL for a cluster of the given size: one address
 // for each node that can be reached, separated by commas.
 func (s Service) Addresses(port, nodes int) string {
@@ -102,5 +117,13 @@ func All() []Service {
 			Nodes: 3, MaxNodes: 5, Redpanda: true, PortPerNode: true, Note: "Works with any Kafka client."},
 		{Name: "redis", Port: 6379, ContainerPort: 6379, Compose: redis,
 			URL: "redis://localhost:{port}", Shell: []string{"redis-cli"}},
+		// The nodes listed are the sentinels. The shell opens on the primary.
+		{Name: "redis-sentinel", Port: 26379, Compose: redisSentinel,
+			URL: "127.0.0.1:{port}", ShellService: "sentinel1",
+			Shell: []string{"sh", "-c", `exec redis-cli -p "$(redis-cli -p "$PORT" sentinel get-master-addr-by-name mymaster | tail -n 1)"`},
+			Nodes: 3, PortPerNode: true, Note: "These are the sentinels. Give them to a client that supports Sentinel, with mymaster as the primary's name."},
+		{Name: "redis-cluster", Port: 7001, Compose: redisCluster,
+			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"sh", "-c", `exec redis-cli -c -p "$PORT"`},
+			Nodes: 6, PortPerNode: true, Note: "Use a client in cluster mode."},
 	}
 }
