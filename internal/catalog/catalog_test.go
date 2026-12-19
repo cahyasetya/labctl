@@ -1,0 +1,29 @@
+package catalog
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestEntriesAreComplete(t *testing.T) {
+	pinned := regexp.MustCompile(`(?m)^\s+image: \S+:\d+\.\d+\S*$`)
+	for _, s := range All() {
+		t.Run(s.Name, func(t *testing.T) {
+			file := string(s.Compose)
+			if !strings.HasPrefix(file, "name: "+s.Project()+"\n") {
+				t.Errorf("compose name should be %s", s.Project())
+			}
+			if !pinned.MatchString(file) {
+				t.Error("image should be pinned to a version")
+			}
+			if !strings.Contains(file, "healthcheck:") {
+				t.Error("healthcheck missing")
+			}
+			if want := fmt.Sprintf(`"127.0.0.1:%d:`, s.Port); !strings.Contains(file, want) {
+				t.Errorf("should publish %s", want)
+			}
+		})
+	}
+}

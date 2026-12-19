@@ -1,0 +1,24 @@
+name: labctl-postgres
+
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: dev
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: dev
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP on purpose: while the image initialises a new database it runs
+      # a temporary server that only listens on the unix socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "dev", "-d", "dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 30s
+
+volumes:
+  data:
