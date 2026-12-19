@@ -22,7 +22,7 @@ writes `bin/labctl`.
 
 | Key | Does |
 |---|---|
-| `enter` | list its nodes with their status and role; `e` there opens a shell on one, `l` follows its logs |
+| `enter` | list its nodes with their status and role; `e` there opens a shell on one, `l` follows its logs, `d` shows its live graphs |
 | `d` | live dashboard: graphs of CPU, memory, network and disk |
 | `s` | start or stop the selected service |
 | `l` | follow its logs |
