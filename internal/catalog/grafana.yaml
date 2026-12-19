@@ -1,0 +1,121 @@
+# labctl sets LABCTL_IMAGE and LABCTL_PORT from the user's config file, and puts
+# the dashboard in place of DASHBOARD. It also connects prometheus to the networks
+# of the other running services, and writes targets.json to tell it what to read.
+name: labctl-grafana
+
+services:
+  grafana:
+    image: ${LABCTL_IMAGE:-grafana/grafana:13.3.3}
+    environment:
+      # Only this machine can reach it, so there is nothing to log in to.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_LOG_LEVEL: warn
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/labctl/dashboards/labctl.json
+    ports:
+      - "127.0.0.1:${LABCTL_PORT:-3000}:3000"
+    volumes:
+      - data:/var/lib/grafana
+    configs:
+      - {source: datasource, target: /etc/grafana/provisioning/datasources/labctl.yaml}
+      - {source: dashboards, target: /etc/grafana/provisioning/dashboards/labctl.yaml}
+      - {source: dashboard, target: /etc/labctl/dashboards/labctl.json}
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+      start_interval: 1s
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    labels:
+      labctl.metrics: "true"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=512MB
+      - --log.level=warn
+    volumes:
+      - metrics:/prometheus
+    configs:
+      - {source: prometheus, target: /etc/prometheus/prometheus.yml}
+    healthcheck:
+      # The exporters share its network, and one of them has no shell of its own.
+      test: ["CMD-SHELL", "for p in 9090/-/ready 9121/health 9187/; do wget -qO /dev/null localhost:$$p || exit 1; done"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+  # These read Redis and Postgres for prometheus.
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.100.0
+    network_mode: "service:prometheus"
+    healthcheck: &runs
+      test: ["CMD", "/redis_exporter", "--version"]
+      interval: 60s
+      start_period: 10s
+      start_interval: 1s
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    network_mode: "service:prometheus"
+    command: [--config.file=/etc/postgres_exporter.yml, --log.level=error]
+    configs:
+      - {source: postgres-exporter, target: /etc/postgres_exporter.yml}
+    healthcheck:
+      <<: *runs
+      test: ["CMD", "/bin/postgres_exporter", "--version"]
+
+configs:
+  prometheus:
+    content: |
+      global:
+        scrape_interval: 10s
+        scrape_timeout: 8s
+      scrape_configs:
+        - job_name: labctl
+          file_sd_configs:
+            - files: [/etc/prometheus/targets.json]
+              refresh_interval: 10s
+          # Keep the stored data small: leave out settings and histograms.
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: pg_settings_.*|redis_config_.*|.*_bucket
+              action: drop
+  postgres-exporter:
+    content: |
+      auth_modules:
+        dev:
+          type: userpass
+          userpass: {username: dev, password: dev}
+          options: {sslmode: disable}
+  datasource:
+    content: |
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          uid: prometheus
+          type: prometheus
+          url: http://prometheus:9090
+          isDefault: true
+          jsonData: {timeInterval: 10s}
+  dashboards:
+    content: |
+      apiVersion: 1
+      providers:
+        - name: labctl
+          options: {path: /etc/labctl/dashboards}
+  dashboard:
+    content: DASHBOARD
+
+volumes:
+  data:
+  metrics:

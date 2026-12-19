@@ -27,6 +27,8 @@ var (
 	redisSentinel []byte
 	//go:embed redis-cluster.yaml
 	redisCluster []byte
+	//go:embed grafana.yaml
+	grafana []byte
 )
 
 // Service is something labctl can run: a built-in one, or the user's own
@@ -50,6 +52,9 @@ type Service struct {
 	Env      []string // extra variables for shells, as NAME=value
 	Role     string   // script that prints a node's role, if the nodes differ
 
+	// Where Grafana's Prometheus reads the service's numbers.
+	Metrics []Scrape
+
 	// Built-in clusters only. Their compose services are called node1, node2 and
 	// so on, with volumes data1, data2 and so on.
 	Nodes    int // how many to create at the first start
@@ -64,6 +69,17 @@ type Service struct {
 	ShellService string
 
 	File string // absolute path of the compose file; the user's own services only
+}
+
+// Scrape is a source of metrics in some of a service's containers.
+type Scrape struct {
+	Containers string // compose service, without the number at the end
+	Port       int
+	Path       string
+	Exporter   string // redis or postgres, which are read through a helper
+	// Instead of Port, for a container that several nodes share the network of:
+	// the nodes in the order of their ports.
+	Nodes []string
 }
 
 // Project is the compose project the service runs in.
@@ -135,36 +151,48 @@ func All() []Service {
 	return []Service{
 		{Name: "postgres", Port: 5432, ContainerPort: 5432, Compose: postgres,
 			URL: "postgres://dev:dev@localhost:{port}/dev", Shell: []string{"psql", "-U", "dev", "dev"},
-			Tools: []string{"psql -U dev dev", "pg_dump -U dev dev"}},
+			Tools:   []string{"psql -U dev dev", "pg_dump -U dev dev"},
+			Metrics: []Scrape{{Containers: "postgres", Port: 5432, Exporter: "postgres"}}},
 		{Name: "postgres-ha", Port: 5433, ContainerPort: 5432, Compose: postgresHA,
 			URL: "postgres://dev:dev@localhost:{port}/dev", ShellService: "node1", Shell: []string{"psql", "postgres://dev:dev@haproxy/dev"},
-			Note:  "Read-only replicas: postgres://dev:dev@localhost:{port2}/dev",
-			Tools: []string{"chpst -u postgres patronictl -c /etc/patroni.yml list", "chpst -u postgres patronictl -c /etc/patroni.yml history", "psql postgres://dev:dev@haproxy/dev"},
-			Role:  `curl -fs localhost:8008/patroni | sed -n 's/.*"role": "\([a-z_]*\)".*/\1/p'`},
+			Note:    "Read-only replicas: postgres://dev:dev@localhost:{port2}/dev",
+			Tools:   []string{"chpst -u postgres patronictl -c /etc/patroni.yml list", "chpst -u postgres patronictl -c /etc/patroni.yml history", "psql postgres://dev:dev@haproxy/dev"},
+			Role:    `curl -fs localhost:8008/patroni | sed -n 's/.*"role": "\([a-z_]*\)".*/\1/p'`,
+			Metrics: []Scrape{{Containers: "node", Port: 5432, Exporter: "postgres"}, {Containers: "node", Port: 8008, Path: "/metrics"}}},
 		{Name: "scylla", Port: 9042, ContainerPort: 9042, Compose: scylla,
 			URL: "127.0.0.1:{port}", Shell: []string{"cqlsh", "127.0.0.1"},
-			Tools: []string{"nodetool status", "cqlsh 127.0.0.1"}},
+			Tools:   []string{"nodetool status", "cqlsh 127.0.0.1"},
+			Metrics: []Scrape{{Containers: "scylla", Port: 9180, Path: "/metrics"}}},
 		{Name: "scylla-cluster", Port: 9043, ContainerPort: 9042, Compose: scyllaCluster,
 			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"cqlsh", "127.0.0.1"},
-			Tools: []string{"nodetool status", "nodetool describecluster", "cqlsh 127.0.0.1"},
-			Nodes: 3, MaxNodes: 5, Note: "Set your driver to use only this address; the README shows how."},
+			Tools:   []string{"nodetool status", "nodetool describecluster", "cqlsh 127.0.0.1"},
+			Metrics: []Scrape{{Containers: "node", Port: 9180, Path: "/metrics"}},
+			Nodes:   3, MaxNodes: 5, Note: "Set your driver to use only this address; the README shows how."},
 		{Name: "redpanda", Port: 9092, ContainerPort: 9092, Compose: redpanda,
 			URL: "localhost:{port}", ShellService: "node1", Shell: []string{"bash"}, Env: []string{"RPK_BROKERS=node1:29092,node2:29092,node3:29092"},
-			Tools: []string{"rpk cluster info", "rpk cluster health", "rpk topic list", "rpk group list"},
-			Nodes: 3, MaxNodes: 5, Redpanda: true, PortPerNode: true, Note: "Works with any Kafka client."},
+			Tools:   []string{"rpk cluster info", "rpk cluster health", "rpk topic list", "rpk group list"},
+			Metrics: []Scrape{{Containers: "node", Port: 9644, Path: "/public_metrics"}},
+			Nodes:   3, MaxNodes: 5, Redpanda: true, PortPerNode: true, Note: "Works with any Kafka client."},
 		{Name: "redis", Port: 6379, ContainerPort: 6379, Compose: redis,
 			URL: "redis://localhost:{port}", Shell: []string{"redis-cli"},
-			Tools: []string{"redis-cli info", "redis-cli"}},
+			Tools:   []string{"redis-cli info", "redis-cli"},
+			Metrics: []Scrape{{Containers: "redis", Port: 6379, Exporter: "redis"}}},
 		// The nodes listed are the sentinels. The shell opens on the primary.
 		{Name: "redis-sentinel", Port: 26379, Compose: redisSentinel,
 			URL: "127.0.0.1:{port}", ShellService: "sentinel1",
 			Shell:    []string{"sh", "-c", `exec redis-cli -p "$(redis-cli -p "$PORT" sentinel get-master-addr-by-name mymaster | tail -n 1)"`},
 			Tools:    []string{"redis-cli -p $PORT sentinel masters", "redis-cli -p $PORT sentinel replicas mymaster", "redis-cli -p $PORT sentinel ckquorum mymaster"},
 			ToolsFor: map[string][]string{"node": {"redis-cli -p $PORT info replication", "redis-cli -p $PORT"}}, Role: redisRole,
-			Nodes: 3, PortPerNode: true, Note: "These are the sentinels. Give them to a client that supports Sentinel, with mymaster as the primary's name."},
+			Metrics: []Scrape{{Containers: "network", Exporter: "redis", Nodes: []string{"sentinel1", "sentinel2", "sentinel3", "node1", "node2", "node3"}}},
+			Nodes:   3, PortPerNode: true, Note: "These are the sentinels. Give them to a client that supports Sentinel, with mymaster as the primary's name."},
 		{Name: "redis-cluster", Port: 7001, Compose: redisCluster,
 			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"sh", "-c", `exec redis-cli -c -p "$PORT"`},
 			Tools: []string{"redis-cli --cluster check 127.0.0.1:$PORT", "redis-cli -c -p $PORT cluster nodes"}, Role: redisRole,
-			Nodes: 6, PortPerNode: true, Note: "Use a client in cluster mode."},
+			Metrics: []Scrape{{Containers: "network", Exporter: "redis", Nodes: []string{"node1", "node2", "node3", "node4", "node5", "node6"}}},
+			Nodes:   6, PortPerNode: true, Note: "Use a client in cluster mode."},
+		{Name: "grafana", Port: 3000, ContainerPort: 3000, Compose: grafanaCompose(),
+			URL: "http://localhost:{port}", ShellService: "grafana", Shell: []string{"bash"},
+			Tools: []string{"grafana --version", "curl -s localhost:3000/api/health"},
+			Note:  "Open this in your browser. It shows every built-in service that runs."},
 	}
 }
