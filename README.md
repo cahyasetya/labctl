@@ -1,6 +1,6 @@
 # labctl
 
-A terminal app for running local dev infrastructure (Postgres, ScyllaDB, Kafka,
+A terminal app for running local dev infrastructure (Postgres, ScyllaDB, Redpanda,
 Redis) on Docker.
 
 ## Requirements
@@ -20,10 +20,10 @@ writes `bin/labctl`.
 |---|---|
 | `s` | start or stop the selected service |
 | `l` | follow its logs |
-| `e` | open its shell: `psql`, `cqlsh`, `redis-cli`, or `bash` for Kafka |
+| `e` | open its shell: `psql`, `cqlsh`, `redis-cli`, or `bash` with `rpk` for Redpanda |
 | `c` | copy its connection URL |
 | `R` | reset: delete its containers and data, after you confirm |
-| `n` | change the number of nodes of `scylla-cluster` |
+| `n` | change the number of nodes of `scylla-cluster` or `redpanda` |
 | `?` | list every key |
 | `q` | quit; services keep running |
 
@@ -56,6 +56,20 @@ policy = WhiteListRoundRobinPolicy(["127.0.0.1"])  # from cassandra.policies
 profile = ExecutionProfile(load_balancing_policy=policy)  # from cassandra.cluster
 cluster = Cluster(["127.0.0.1"], port=9043, execution_profiles={EXEC_PROFILE_DEFAULT: profile})
 ```
+
+## Redpanda
+
+`redpanda` works with any Kafka client and takes less than half of Kafka's
+memory. It starts three brokers, at `localhost:9092`, `localhost:9093` and
+`localhost:9094`; giving a client one of them is enough. Containers on the
+`labctl-redpanda_default` network use `node1:29092`.
+
+It is not Kafka itself, so check what depends on Kafka's own tools or internals
+against the real thing.
+
+Press `n` to choose 1 to 5 brokers. New ones take the next ports. A cluster
+cannot get smaller than the number of copies its topics keep. Once a consumer
+group has been used on three brokers, three is the minimum until you reset it.
 
 ## Redis Sentinel
 

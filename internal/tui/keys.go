@@ -142,7 +142,7 @@ func (m Model) askNodes() (tea.Model, tea.Cmd) {
 	switch {
 	case !ok || m.busy[s.Name] != "":
 	case s.MaxNodes == 0:
-		m.notice = s.Name + " is not a cluster, so its number of nodes cannot change"
+		m.notice = "The number of nodes of " + s.Name + " cannot change"
 	case m.nodes[s.Name] > 0 && !running(state):
 		m.notice = "Start " + s.Name + " first; its nodes have to pass data to each other"
 	case state == compose.Starting:

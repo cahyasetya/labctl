@@ -2,7 +2,9 @@
 package catalog
 
 import (
+	"bytes"
 	_ "embed"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -42,6 +44,7 @@ type Service struct {
 	// so on, with volumes data1, data2 and so on.
 	Nodes    int // how many to create at the first start
 	MaxNodes int
+	Redpanda bool // nodes leave the Redpanda way instead of the Scylla way
 	// Each node has its own host port, counting up from Port. Otherwise only the
 	// first node can be reached.
 	PortPerNode bool
@@ -77,6 +80,15 @@ func fillPorts(text string, port int) string {
 	return strings.NewReplacer("{port}", strconv.Itoa(port), "{port2}", strconv.Itoa(port+1)).Replace(text)
 }
 
+// PortCount is how many ports in a row a built-in service can use, from Port.
+func (s Service) PortCount() int {
+	n := 1
+	for bytes.Contains(s.Compose, fmt.Appendf(nil, "${LABCTL_PORT_%d:", n+1)) {
+		n++
+	}
+	return n
+}
+
 // Addresses is the connection URL for a cluster of the given size: one address
 // for each node that can be reached, separated by commas.
 func (s Service) Addresses(port, nodes int) string {
@@ -102,7 +114,7 @@ func All() []Service {
 			Nodes: 3, MaxNodes: 5, Note: "Set your driver to use only this address; the README shows how."},
 		{Name: "redpanda", Port: 9092, ContainerPort: 9092, Compose: redpanda,
 			URL: "localhost:{port}", ShellService: "node1", Shell: []string{"env", "RPK_BROKERS=node1:29092", "bash"},
-			Nodes: 3, MaxNodes: 5, PortPerNode: true, Note: "Works with any Kafka client."},
+			Nodes: 3, MaxNodes: 5, Redpanda: true, PortPerNode: true, Note: "Works with any Kafka client."},
 		{Name: "redis", Port: 6379, ContainerPort: 6379, Compose: redis,
 			URL: "redis://localhost:{port}", Shell: []string{"redis-cli"}},
 		// The nodes listed are the sentinels. The shell opens on the primary.

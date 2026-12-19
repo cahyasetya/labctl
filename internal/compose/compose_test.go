@@ -148,11 +148,42 @@ inspect*) echo 10.0.0.2;;
 *status) echo "UN 10.0.0.1"; echo "UN 10.0.0.2";;
 esac`)
 	err := c.SetNodes(context.Background(), catalog.Service{Name: "c", MaxNodes: 5, ShellService: "node1"}, 1)
-	if err == nil || !strings.Contains(err.Error(), "remove node2: not enough racks") {
+	if err == nil || !strings.Contains(err.Error(), "cannot take over its data: not enough racks") {
 		t.Fatalf("got %v", err)
 	}
 	if b, _ := os.ReadFile(log); strings.Contains(string(b), " rm ") {
 		t.Fatalf("nothing should be removed:\n%s", b)
+	}
+}
+
+func TestRedpandaRefusesTooFewBrokers(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	c := fakeDocker(t, `echo "$*" >> `+log+`
+case "$*" in
+volume\ ls*) echo labctl-c_data1 labctl-c_data2 labctl-c_data3 labctl-c_data4;;
+*topic\ list*) echo "NAME PARTITIONS REPLICAS"; echo "__consumer_offsets 3 3"; echo "mine 1 1";;
+esac`)
+	err := c.SetNodes(context.Background(), catalog.Service{Name: "c", MaxNodes: 5, ShellService: "node1", Redpanda: true}, 2)
+	if err == nil || !strings.Contains(err.Error(), "at least 3 brokers") {
+		t.Fatalf("got %v", err)
+	}
+	if b, _ := os.ReadFile(log); strings.Contains(string(b), "decommission") || strings.Contains(string(b), " rm ") {
+		t.Fatalf("no broker should be asked to leave:\n%s", b)
+	}
+}
+
+func TestRedpandaIsAskedAgainIfTheBrokerDoesNotLeave(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	if err := os.WriteFile(log, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := fakeDocker(t, `case "$*" in
+*node_config) echo '{"node_id":4}';;
+*brokers/4/decommission) echo asked >> `+log+`;;
+*v1/brokers) [ $(grep -c asked `+log+`) -ge 2 ] && echo '[{"node_id":0}]' || echo '[{"node_id":0},{"node_id":4,"membership_status":"active"}]';;
+esac`)
+	if err := c.leaveRedpanda(context.Background(), catalog.Service{Name: "c", ShellService: "node1"}, "x"); err != nil {
+		t.Fatal(err)
 	}
 }
 
