@@ -62,7 +62,7 @@ func logKeys() []binding {
 		{[]string{"pgdown", "f", "space"}, "", "page down", scroll(func(m Model) int { return -m.logRows() })},
 		{[]string{"g", "home"}, "[g] oldest", "go to the oldest line", scroll(func(m Model) int { return len(m.logs.lines) })},
 		{[]string{"G", "end"}, "[G] follow", "go to the newest line and follow", scroll(func(m Model) int { return -len(m.logs.lines) })},
-		{[]string{"q", "esc", "l"}, "[q] back", "go back to the services", func(m Model) (tea.Model, tea.Cmd) {
+		{[]string{"q", "esc", "l"}, "[q] back", "go back", func(m Model) (tea.Model, tea.Cmd) {
 			m.logs.cancel()
 			m.logs = nil
 			return m, nil
@@ -195,7 +195,7 @@ func (m Model) openLogs() (tea.Model, tea.Cmd) {
 	m.actionErr = nil
 	m.seq++ // also a unique number for the view
 	m.logs = newLogView(m.seq, s.Name)
-	return m, m.logs.open(m.client, s)
+	return m, m.logs.open(m.client, s, "")
 }
 
 func (m Model) openShell() (tea.Model, tea.Cmd) {

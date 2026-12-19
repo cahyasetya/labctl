@@ -147,7 +147,7 @@ func (m Model) renderLogs() string {
 	for len(rows) < m.logRows() {
 		rows = append(rows, "")
 	}
-	return fmt.Sprintf("%s  %s\n\n%s\n\n%s", bold.Render(l.service+" logs"), state, strings.Join(rows, "\n"),
+	return fmt.Sprintf("%s  %s\n\n%s\n\n%s", bold.Render(l.title+" logs"), state, strings.Join(rows, "\n"),
 		faint.Render(hints(logKeys())))
 }
 

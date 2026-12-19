@@ -22,7 +22,7 @@ writes `bin/labctl`.
 
 | Key | Does |
 |---|---|
-| `enter` | list its nodes with their status and role; `e` there opens a shell on one |
+| `enter` | list its nodes with their status and role; `e` there opens a shell on one, `l` follows its logs |
 | `s` | start or stop the selected service |
 | `l` | follow its logs |
 | `e` | open its shell: `psql`, `cqlsh`, `redis-cli`, or `bash` with `rpk` for Redpanda |

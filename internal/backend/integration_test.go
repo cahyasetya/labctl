@@ -36,7 +36,7 @@ func TestLiveDataFromRedis(t *testing.T) {
 	})
 
 	changes := b.Changes()
-	if _, err := b.Logs(ctx, s); err == nil {
+	if _, err := b.Logs(ctx, s, ""); err == nil {
 		t.Error("logs without a container should fail")
 	}
 	if err := b.Up(ctx, s); err != nil {
@@ -74,7 +74,10 @@ func TestLiveDataFromRedis(t *testing.T) {
 
 	logCtx, closeLogs := context.WithCancel(ctx)
 	defer closeLogs()
-	lines, err := b.Logs(logCtx, s)
+	if _, err := b.Logs(logCtx, s, "other"); err == nil {
+		t.Error("logs of a container that is not there should fail")
+	}
+	lines, err := b.Logs(logCtx, s, s.Container())
 	if err != nil {
 		t.Fatal(err)
 	}
