@@ -159,7 +159,7 @@ func dashboardKeys() []binding {
 			return m, nil
 		}},
 		{[]string{"q", "esc"}, "[q] back", "go back", func(m Model) (tea.Model, tea.Cmd) {
-			if s := m.dash.service; s != nil {
+			if s := m.dash.service; s != nil && m.list == nil {
 				m.dash = &dashboard{selected: s.Project(), order: m.dash.order}
 			} else {
 				m.dash = nil

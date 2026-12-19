@@ -40,6 +40,7 @@ func nodeKeys() []binding {
 		{[]string{"down", "j"}, "", "select the node below", move(1)},
 		{[]string{"e", "enter"}, "[e]xec shell", "open a shell on the node, with its admin tools", Model.openNodeShell},
 		{[]string{"l"}, "[l]ogs", "follow the node's logs", Model.openNodeLogs},
+		{[]string{"d"}, "[d]ashboard", "show live graphs of what the node uses", Model.openNodeDashboard},
 		{[]string{"q", "esc"}, "[q] back", "go back to the services", func(m Model) (tea.Model, tea.Cmd) {
 			m.list = nil
 			return m, nil
@@ -95,6 +96,21 @@ func (m Model) openNodeShell() (tea.Model, tea.Cmd) {
 	}
 	m.actionErr = nil
 	return m, tea.ExecProcess(m.client.NodeShell(l.service, n), func(err error) tea.Msg { return shellMsg{l.service.Name, err} })
+}
+
+// openNodeDashboard keeps the list open below the dashboard, to go back to.
+func (m Model) openNodeDashboard() (tea.Model, tea.Cmd) {
+	l := m.list
+	if l.cursor >= len(l.nodes) {
+		return m, nil
+	}
+	n := l.nodes[l.cursor]
+	if !running(n.State) {
+		m.notice = n.Name + " is " + string(n.State) + ", so it uses nothing"
+		return m, nil
+	}
+	m.dash = &dashboard{service: &l.service, selected: containerKey + n.Container}
+	return m, nil
 }
 
 // openNodeLogs also works for a stopped node, to see why it stopped.

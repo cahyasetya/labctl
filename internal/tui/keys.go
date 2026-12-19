@@ -97,10 +97,10 @@ func (m Model) key(key string) (tea.Model, tea.Cmd) {
 	bindings := listKeys()
 	if m.logs != nil {
 		bindings = logKeys()
-	} else if m.list != nil {
-		bindings = nodeKeys()
 	} else if m.dash != nil {
 		bindings = dashboardKeys()
+	} else if m.list != nil {
+		bindings = nodeKeys()
 	}
 	for _, b := range bindings {
 		if slices.Contains(b.keys, key) {

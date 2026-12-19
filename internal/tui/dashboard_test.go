@@ -81,6 +81,28 @@ func TestDashboard(t *testing.T) {
 	wantText(t, m, "LOCAL ADDRESS")
 }
 
+func TestDashboardOfANode(t *testing.T) {
+	f, m := dashboardModel(t)
+	f.members = []compose.Node{
+		{Name: "node1", Container: "labctl-one-node1-1", State: compose.Ready},
+		{Name: "node2", Container: "labctl-one-node2-1", State: compose.Ready},
+		{Name: "node3", Container: "labctl-one-node3-1", State: compose.Stopped},
+	}
+	m, _ = press(m, 'q')
+	m, cmd := send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, _ = send(m, cmd())
+	m, _ = press(m, 'j')
+	m, _ = press(m, 'd')
+	wantText(t, m, "Graphs: node2")
+	wantText(t, m, "CPU  20.0%")
+	m, _ = press(m, 'q') // back to the list, with the same node selected
+	wantText(t, m, "one nodes")
+	wantText(t, m, "> node2")
+	m, _ = press(m, 'j')
+	m, _ = press(m, 'd')
+	wantText(t, m, "node3 is stopped")
+}
+
 func TestDashboardFitsTheScreen(t *testing.T) {
 	f, m := dashboardModel(t)
 	for range maxSamples + 50 {

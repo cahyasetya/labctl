@@ -37,11 +37,11 @@ func (m Model) render() string {
 	if m.logs != nil {
 		return m.renderLogs()
 	}
-	if m.list != nil {
-		return m.renderNodes()
-	}
 	if m.dash != nil {
 		return m.renderDashboard()
+	}
+	if m.list != nil {
+		return m.renderNodes()
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  docker: %s\n\n", bold.Render("labctl"), m.dockerStatus())
