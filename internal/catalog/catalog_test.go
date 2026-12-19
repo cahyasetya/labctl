@@ -29,6 +29,11 @@ func TestEntriesAreComplete(t *testing.T) {
 			if !strings.Contains(file, "healthcheck:") {
 				t.Error("healthcheck missing")
 			}
+			for _, setting := range []string{"${LABCTL_MEMORY:-", "${LABCTL_CPUS:-"} {
+				if !strings.Contains(file, setting) {
+					t.Errorf("should use %s", setting)
+				}
+			}
 			if len(s.Tools) == 0 {
 				t.Error("management tools missing")
 			}

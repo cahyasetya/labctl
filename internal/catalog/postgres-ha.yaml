@@ -6,6 +6,8 @@ name: labctl-postgres-ha
 # the replicas. Nodes know each other by name, as addresses change on a restart.
 x-node: &node
   image: ${LABCTL_IMAGE:-ghcr.io/zalando/spilo-17:4.0-p3}
+  mem_limit: ${LABCTL_MEMORY:-0} # 0 is no limit
+  cpus: ${LABCTL_CPUS:-0}
   # Runs Patroni itself. The image's own start script adds cron jobs, extensions
   # and a vacuum after each failover, which a local database does not need.
   entrypoint: ["/usr/bin/dumb-init", "--", "sh", "-c"]

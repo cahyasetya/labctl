@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -77,9 +78,13 @@ func (m Model) render() string {
 		b.WriteString("\n" + yellow.Render("Reset "+m.resetting+"? This deletes all its data.") + "\n")
 		help = "[y] reset  [any other key] cancel"
 	}
+	if len(m.restarting) > 0 {
+		b.WriteString("\n" + yellow.Width(m.width).Render("Restart "+strings.Join(m.restarting, ", ")+" to use the new settings? Data is kept.") + "\n")
+		help = "[y] restart  [any other key] later"
+	}
 	if m.sizing != "" {
 		s := m.services[m.cursor]
-		b.WriteString("\n" + yellow.Render(fmt.Sprintf("How many nodes should %s have? Each can use up to 750 MB.", s.Name)) + "\n")
+		b.WriteString("\n" + yellow.Render(fmt.Sprintf("How many nodes should %s have? Each can use up to %s.", s.Name, cmp.Or(s.Memory, "750M"))) + "\n")
 		help = fmt.Sprintf("[1-%d] set  [any other key] cancel", s.MaxNodes)
 	}
 	b.WriteString("\n" + faint.Width(m.width).Render(help) + "\n")
@@ -101,6 +106,9 @@ func (m Model) renderSelected(s catalog.Service) string {
 	}
 	if t := traffic(m.details[s.Project()].Usage, m.states[s.Name]); t != "" {
 		b.WriteString(t + "\n")
+	}
+	if l := limits(s); l != "" {
+		b.WriteString(l + ", press E to change\n")
 	}
 	if s.MaxNodes > 0 {
 		fmt.Fprintf(&b, "%s, press n to change\n", countNodes(m.nodeCount(s)))

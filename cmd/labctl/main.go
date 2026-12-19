@@ -38,7 +38,15 @@ func main() {
 	if err == nil {
 		services, err = config.Load(path, services)
 	}
-	if _, err := tea.NewProgram(tui.New(backend.New(), services, err)).Run(); err != nil {
+	model := tui.New(backend.New(), services, err)
+	if path != "" {
+		model = model.WithConfig(tui.Config{
+			Path:   path,
+			Create: func() error { return config.Create(path) },
+			Load:   func() ([]catalog.Service, error) { return config.Load(path, catalog.All()) },
+		})
+	}
+	if _, err := tea.NewProgram(model).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "labctl:", err)
 		os.Exit(1)
 	}

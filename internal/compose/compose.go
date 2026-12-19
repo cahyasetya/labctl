@@ -291,7 +291,11 @@ func (c *Client) command(ctx context.Context, s catalog.Service, args ...string)
 	if s.Port != 0 {
 		port = strconv.Itoa(s.Port)
 	}
-	cmd.Env = append(os.Environ(), "LABCTL_PORT="+port, "LABCTL_IMAGE="+s.Image)
+	cpus := ""
+	if s.CPUs != 0 {
+		cpus = strconv.Itoa(s.CPUs)
+	}
+	cmd.Env = append(os.Environ(), "LABCTL_PORT="+port, "LABCTL_IMAGE="+s.Image, "LABCTL_MEMORY="+s.Memory, "LABCTL_CPUS="+cpus)
 	// Services that publish several ports count up from the first.
 	for i := 2; i <= 9 && s.Port != 0; i++ {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("LABCTL_PORT_%d=%d", i, s.Port+i-1))

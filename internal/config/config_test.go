@@ -120,6 +120,51 @@ func TestNodes(t *testing.T) {
 	}
 }
 
+func TestResources(t *testing.T) {
+	_, got, err := load(t, "services: {postgres: {memory: 512M, cpus: 2}}")
+	if err != nil || got[0].Memory != "512M" || got[0].CPUs != 2 || got[1].Memory != "" {
+		t.Fatalf("got %+v, %v", got[0], err)
+	}
+	for entry, want := range map[string]string{
+		"redis: {memory: 512}":                "with M or G",
+		"redis: {memory: 1.5G}":               "with M or G",
+		"redis: {memory: 0G}":                 "with M or G",
+		"redis: {cpus: 0}":                    "at least 1",
+		"redis: {cpus: 1.5}":                  "whole number",
+		"mine: {file: app.yml, memory: 512M}": "in the compose file",
+		"mine: {file: app.yml, cpus: 1}":      "in the compose file",
+	} {
+		if _, _, err := load(t, "services: {"+entry+"}"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v", entry, err)
+		}
+	}
+}
+
+func TestCreate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "labctl", "config.yaml")
+	if err := Create(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Load(path, catalog.All()); err != nil || !reflect.DeepEqual(got, catalog.All()) {
+		t.Fatalf("the example should change nothing: %v", err)
+	}
+	// Every line in it works once it is used.
+	text, _ := os.ReadFile(path)
+	used := strings.ReplaceAll(string(text), "  # ", "  ")
+	if err := os.WriteFile(path, []byte(used), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Load(path, catalog.All()); err != nil || got[0].Memory != "512M" {
+		t.Fatalf("example: %v", err)
+	}
+	if err := Create(path); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := os.ReadFile(path); string(text) != used {
+		t.Fatal("replaced a file that was there")
+	}
+}
+
 func TestBrokenFileKeepsTheBuiltIns(t *testing.T) {
 	for _, text := range []string{"services: [", "services: [a, b]", "servces: {}"} {
 		if _, got, err := load(t, text); err == nil || len(got) != len(catalog.All()) {

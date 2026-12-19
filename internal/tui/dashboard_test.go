@@ -49,7 +49,7 @@ func dashboardModel(t *testing.T) (*fake, Model) {
 
 func TestDashboard(t *testing.T) {
 	f, m := dashboardModel(t)
-	for _, want := range []string{"8 cores and 8.0G", "Graphs: one", "CPU  30.0%", "Network in  5K/s", "80.0%", "150M"} {
+	for _, want := range []string{"8 cores, up to 8.0G", "Graphs: one", "CPU  30.0%", "Network in  5K/s", "80.0%", "150M"} {
 		wantText(t, m, want)
 	}
 	// Busiest first, with the same one selected.

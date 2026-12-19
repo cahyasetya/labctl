@@ -39,6 +39,7 @@ func listKeys() []binding {
 		{[]string{"c"}, "[c]opy", "copy the connection URL", Model.copyURL},
 		{[]string{"R"}, "[R]eset", "delete the service's containers and data, after you confirm", Model.askReset},
 		{[]string{"n"}, "", "change a cluster's number of nodes", Model.askNodes},
+		{[]string{"E"}, "[E]dit config", "edit the config file: memory, CPU cores, ports, images and your own services", Model.editConfig},
 		{[]string{"?"}, "[?] help", "show this help", func(m Model) (tea.Model, tea.Cmd) {
 			m.help = true
 			return m, nil
@@ -78,6 +79,14 @@ func (m Model) key(key string) (tea.Model, tea.Cmd) {
 	m.notice = ""
 	if m.help {
 		m.help = false
+		return m, nil
+	}
+	if names := m.restarting; len(names) > 0 {
+		m.restarting = nil
+		if key == "y" {
+			return m.restart(names)
+		}
+		m.notice = "The new settings apply at the next start"
 		return m, nil
 	}
 	if name := m.resetting; name != "" {
