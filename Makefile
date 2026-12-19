@@ -1,4 +1,4 @@
-.PHONY: run build test check fmt
+.PHONY: run build test integration check fmt
 
 run:
 	go run ./cmd/labctl
@@ -8,6 +8,10 @@ build:
 
 test:
 	go test -race ./...
+
+# Needs Docker and a free port 5432.
+integration:
+	go test -tags integration -count=1 -v -run Postgres ./internal/compose
 
 fmt:
 	gofmt -w .

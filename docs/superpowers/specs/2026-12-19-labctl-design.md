@@ -3,7 +3,7 @@
 ## Intent
 
 One terminal app to start, stop and check the databases and brokers used in
-local development, all running in Docker. Cahya writes the code.
+local development, all running in Docker.
 
 lazydocker already handles generic containers. labctl earns its place by knowing
 what each service is: when it is really ready, how to connect, which shell to open.
@@ -33,6 +33,9 @@ Locking services inside labctl. Everything must still work with plain
    action, and parsing its JSON output.
 2. **Docker Engine SDK.** Finer control and event streams, but it means
    reimplementing much of Compose, and user compose files would not just work.
+
+Compose keeps start and stop. In M3 the SDK may be added for read-only live data
+(status events, logs, memory), behind the TUI's `Client` interface.
 
 Language: Go with Bubble Tea v2, following the earlier `tui-app` project.
 
