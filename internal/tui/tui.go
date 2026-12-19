@@ -21,6 +21,9 @@ import (
 // Changes arrive as events; this catches anything they miss.
 const refreshEvery = 5 * time.Second
 
+// Docker sends new usage numbers about once a second.
+const usageEvery = time.Second
+
 // Client is what the interface needs from Docker.
 type Client interface {
 	Ping(context.Context) error
@@ -172,7 +175,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.refresh(false), m.waitForChange)
 	case detailsMsg:
 		m.details = msg
-		return m, tea.Tick(refreshEvery, func(time.Time) tea.Msg { return detailsTickMsg{} })
+		return m, tea.Tick(usageEvery, func(time.Time) tea.Msg { return detailsTickMsg{} })
 	case statusMsg:
 		if msg.seq >= m.applied {
 			m.applied, m.checked = msg.seq, true

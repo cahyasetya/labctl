@@ -116,7 +116,8 @@ func (m Model) renderNodes() string {
 	fmt.Fprintf(&b, "%s  %s\n\n", bold.Render(l.service.Name+" nodes"), m.status(l.service.Name))
 	switch {
 	case len(l.nodes) > 0:
-		b.WriteString(faint.Render(fmt.Sprintf("  %-14s %-11s %-10s %s", "NODE", "STATUS", "ROLE", "CONTAINER")) + "\n")
+		used := m.details[l.service.Project()].Containers
+		b.WriteString(faint.Render(fmt.Sprintf("  %-10s %-11s %-8s %-6s %-5s %s", "NODE", "STATUS", "ROLE", "CPU", "MEM", "CONTAINER")) + "\n")
 		for i, n := range l.nodes {
 			cursor := " "
 			if i == l.cursor {
@@ -126,7 +127,11 @@ func (m Model) renderNodes() string {
 			if role == "" {
 				role = "-"
 			}
-			fmt.Fprintf(&b, "%s %-14s %s %-10s %s\n", cursor, n.Name, colored(n.State), role, n.Container)
+			cpu, memory := usage(used[n.Container], n.State)
+			fmt.Fprintf(&b, "%s %-10s %s %-8s %-6s %-5s %s\n", cursor, n.Name, colored(n.State), role, cpu, memory, n.Container)
+		}
+		if n := l.nodes[l.cursor]; traffic(used[n.Container], n.State) != "" {
+			b.WriteString("\n" + n.Name + "  " + traffic(used[n.Container], n.State) + "\n")
 		}
 	case !l.loaded:
 		b.WriteString(faint.Render("Loading") + "\n")

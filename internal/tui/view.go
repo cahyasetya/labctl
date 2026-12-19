@@ -13,6 +13,7 @@ import (
 
 	"github.com/cahyasetya/labctl/internal/catalog"
 	"github.com/cahyasetya/labctl/internal/compose"
+	"github.com/cahyasetya/labctl/internal/engine"
 )
 
 var (
@@ -41,16 +42,13 @@ func (m Model) render() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  docker: %s\n\n", bold.Render("labctl"), m.dockerStatus())
-	b.WriteString(faint.Render(fmt.Sprintf("  %-14s %-11s %-20s %s", "SERVICE", "STATUS", "LOCAL ADDRESS", "MEM")) + "\n")
+	b.WriteString(faint.Render(fmt.Sprintf("  %-14s %-11s %-21s %-6s %s", "SERVICE", "STATUS", "LOCAL ADDRESS", "CPU", "MEM")) + "\n")
 	for i, s := range m.services {
 		cursor := " "
 		if i == m.cursor {
 			cursor = ">"
 		}
-		memory := "-"
-		if d := m.details[s.Project()]; d.Memory > 0 && m.states[s.Name] != compose.Stopped {
-			memory = size(d.Memory)
-		}
+		cpu, memory := usage(m.details[s.Project()].Usage, m.states[s.Name])
 		address := "-"
 		if p := m.port(s); p != 0 {
 			address = "127.0.0.1:" + strconv.Itoa(p)
@@ -58,7 +56,7 @@ func (m Model) render() string {
 				address += "-" + strconv.Itoa(p+n-1)
 			}
 		}
-		fmt.Fprintf(&b, "%s %-14s %s %-20s %s\n", cursor, s.Name, m.status(s.Name), address, memory)
+		fmt.Fprintf(&b, "%s %-14s %s %-21s %-6s %s\n", cursor, s.Name, m.status(s.Name), address, cpu, memory)
 	}
 	if len(m.services) > 0 {
 		b.WriteString(m.renderSelected(m.services[m.cursor]))
@@ -97,6 +95,9 @@ func (m Model) renderSelected(s catalog.Service) string {
 		if s.Note != "" {
 			b.WriteString(faint.Render(s.Advice(m.port(s))) + "\n")
 		}
+	}
+	if t := traffic(m.details[s.Project()].Usage, m.states[s.Name]); t != "" {
+		b.WriteString(t + "\n")
 	}
 	if s.MaxNodes > 0 {
 		fmt.Fprintf(&b, "%s, press n to change\n", countNodes(m.nodeCount(s)))
@@ -188,9 +189,34 @@ func colored(state compose.State) string {
 	return style.Render(fmt.Sprintf("%-11s", text))
 }
 
-func size(bytes uint64) string {
-	if bytes >= 1<<30 {
-		return fmt.Sprintf("%.1fG", float64(bytes)/(1<<30))
+// usage returns the CPU and memory columns. A dash means not known.
+func usage(u engine.Usage, state compose.State) (cpu, memory string) {
+	if u.Memory == 0 || state == compose.Stopped {
+		return "-", "-"
 	}
-	return fmt.Sprintf("%dM", bytes>>20)
+	return fmt.Sprintf("%.1f%%", u.CPU), size(u.Memory)
+}
+
+// traffic describes network and disk use, or is empty if it is not known.
+func traffic(u engine.Usage, state compose.State) string {
+	if u.Memory == 0 || state == compose.Stopped {
+		return ""
+	}
+	disk := fmt.Sprintf("Disk: read %s/s, write %s/s", size(u.DiskRead), size(u.DiskWrite))
+	if !u.Network {
+		return disk
+	}
+	return fmt.Sprintf("Network: in %s/s, out %s/s   %s", size(u.NetIn), size(u.NetOut), disk)
+}
+
+func size(bytes uint64) string {
+	switch {
+	case bytes >= 1<<30:
+		return fmt.Sprintf("%.1fG", float64(bytes)/(1<<30))
+	case bytes >= 1<<20:
+		return fmt.Sprintf("%dM", bytes>>20)
+	case bytes >= 1<<10:
+		return fmt.Sprintf("%dK", bytes>>10)
+	}
+	return fmt.Sprintf("%dB", bytes)
 }

@@ -209,8 +209,8 @@ func TestResetNeedsConfirmation(t *testing.T) {
 
 func TestURLAndMemoryUseLiveDetails(t *testing.T) {
 	f := &fake{state: compose.Ready, details: map[string]engine.Details{
-		"labctl-one": {Memory: 84 << 20, Ports: map[int]int{1: 5555}},
-		"labctl-two": {Memory: 1181116006},
+		"labctl-one": {Usage: engine.Usage{CPU: 12.34, Memory: 84 << 20, Network: true, NetIn: 3 << 10, DiskWrite: 12}, Ports: map[int]int{1: 5555}},
+		"labctl-two": {Usage: engine.Usage{Memory: 1181116006}},
 	}}
 	m := loaded(f)
 	wantScreen(t, m, "one://5555")
@@ -270,6 +270,23 @@ func TestNodeListOpensAShellOnTheSelectedNode(t *testing.T) {
 	wantScreen(t, m, "LOCAL ADDRESS")
 	m, _ = send(m, nodesMsg{service: "one"}) // arrives late
 	wantScreen(t, m, "LOCAL ADDRESS")
+}
+
+func TestNodeUsage(t *testing.T) {
+	f := &fake{state: compose.Ready, members: []compose.Node{
+		{Name: "node1", Container: "c1", State: compose.Ready},
+		{Name: "node2", Container: "c2", State: compose.Stopped},
+	}, details: map[string]engine.Details{"labctl-one": {Containers: map[string]engine.Usage{
+		"c1": {CPU: 150, Memory: 5 << 20, DiskRead: 2 << 10}, "c2": {CPU: 7, Memory: 9 << 20},
+	}}}}
+	m, cmd := send(loaded(f), tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, _ = send(m, cmd())
+	for _, want := range []string{"150.0%", "5M", "node1  Disk: read 2K/s, write 0B/s"} {
+		wantScreen(t, m, want)
+	}
+	if s := m.render(); strings.Contains(s, "9M") || strings.Contains(s, "Network:") {
+		t.Fatalf("shows usage of a stopped node, or a network the node does not have:\n%s", s)
+	}
 }
 
 func TestShellExitCodes(t *testing.T) {
