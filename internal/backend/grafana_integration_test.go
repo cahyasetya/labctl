@@ -55,6 +55,7 @@ func TestGrafanaReadsEveryService(t *testing.T) {
 		}
 		s.Compose = bytes.Replace(s.Compose, []byte("name: labctl-"), []byte("name: labctl-gtest-"), 1)
 		s.Name = "gtest-" + s.Name
+		s.Port += 10000 // the usual ports may be in use
 		services[strings.TrimPrefix(s.Name, "gtest-")] = s
 	}
 	// Grafana comes second, to see that it finds what already runs.
