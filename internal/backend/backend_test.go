@@ -21,8 +21,9 @@ func TestUpNamesWhatHoldsThePort(t *testing.T) {
 		defer l.Close()
 		port := l.Addr().(*net.TCPAddr).Port
 
-		// The compose file is invalid, so nothing can start if the check fails.
-		err = New().Up(context.Background(), catalog.Service{Name: "porttest", Port: port, Compose: []byte("invalid")})
+		// The image does not exist, so nothing can start if the check fails.
+		file := fmt.Sprintf("services: {a: {image: labctl.invalid/none, ports: ['%d:1']}}", port)
+		err = New().Up(context.Background(), catalog.Service{Name: "porttest", Compose: []byte(file)})
 		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("port %d is already in use by ", port)) {
 			t.Fatalf("listening on %s: got %v", addr, err)
 		}

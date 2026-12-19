@@ -8,11 +8,11 @@ import (
 )
 
 func TestEntriesAreComplete(t *testing.T) {
-	pinned := regexp.MustCompile(`(?m)^\s+image: \S+:\d+\.\d+\S*$`)
+	pinned := regexp.MustCompile(`(?m)^\s+image: \$\{LABCTL_IMAGE:-\S+:\d+\.\d+\S*\}$`)
 	for _, s := range All() {
 		t.Run(s.Name, func(t *testing.T) {
 			file := string(s.Compose)
-			if !strings.HasPrefix(file, "name: "+s.Project()+"\n") {
+			if !strings.Contains(file, "\nname: "+s.Project()+"\n") {
 				t.Errorf("compose name should be %s", s.Project())
 			}
 			if !strings.Contains(file, "\n  "+s.Name+":\n") {
@@ -27,7 +27,7 @@ func TestEntriesAreComplete(t *testing.T) {
 			if !strings.Contains(file, "healthcheck:") {
 				t.Error("healthcheck missing")
 			}
-			if want := fmt.Sprintf(`"127.0.0.1:%d:`, s.Port); !strings.Contains(file, want) {
+			if want := fmt.Sprintf(`"127.0.0.1:${LABCTL_PORT:-%d}:%d"`, s.Port, s.ContainerPort); !strings.Contains(file, want) {
 				t.Errorf("should publish %s", want)
 			}
 		})

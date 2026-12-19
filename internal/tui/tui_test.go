@@ -53,7 +53,7 @@ func (f *fake) Logs(ctx context.Context, _ catalog.Service) (<-chan string, erro
 
 // loaded returns a model that has finished its first refresh.
 func loaded(f *fake) Model {
-	m := New(f, []catalog.Service{{Name: "one", Port: 1, URL: "one://%d"}, {Name: "two", Port: 2, URL: "two://%d"}})
+	m := New(f, []catalog.Service{{Name: "one", Port: 1, ContainerPort: 1, URL: "one://{port}", Shell: []string{"sh"}}, {Name: "two", Port: 2}}, nil)
 	m.copy = func(s string) tea.Cmd { return func() tea.Msg { return copiedMsg{text: s} } }
 	m, _ = send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(m, m.refresh(true)())
@@ -284,5 +284,37 @@ func TestOldStatusIsDroppedAfterAnAction(t *testing.T) {
 	}
 	if next == nil {
 		t.Fatal("the periodic refresh should go on")
+	}
+}
+
+func TestServiceWithoutURLOrShell(t *testing.T) {
+	m, _ := press(loaded(&fake{state: compose.Running}), 'j')
+	wantScreen(t, m, "running")
+	for _, key := range []rune{'c', 'e'} {
+		after, cmd := press(m, key)
+		if cmd != nil {
+			t.Fatalf("%c should do nothing", key)
+		}
+		wantScreen(t, after, "is set for two; add one in the config file")
+	}
+}
+
+func TestHelpListsEveryKey(t *testing.T) {
+	m, _ := press(loaded(&fake{}), '?')
+	for _, b := range append(listKeys(), logKeys()...) {
+		wantScreen(t, m, b.help)
+	}
+	m, cmd := press(m, 'q')
+	if cmd != nil {
+		t.Fatal("a key should only close the help")
+	}
+	wantScreen(t, m, "SERVICE")
+}
+
+func TestConfigErrorIsShown(t *testing.T) {
+	m := New(&fake{}, nil, errors.New("config: bad: file is missing"))
+	wantScreen(t, m, "config: bad: file is missing")
+	for _, key := range "slecRjk" { // must not crash on an empty list
+		m, _ = press(m, key)
 	}
 }

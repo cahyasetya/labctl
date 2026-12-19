@@ -1,14 +1,15 @@
+# labctl sets LABCTL_IMAGE and LABCTL_PORT from the user's config file.
 name: labctl-postgres
 
 services:
   postgres:
-    image: postgres:17.12-alpine
+    image: ${LABCTL_IMAGE:-postgres:17.12-alpine}
     environment:
       POSTGRES_USER: dev
       POSTGRES_PASSWORD: dev
       POSTGRES_DB: dev
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${LABCTL_PORT:-5432}:5432"
     volumes:
       - data:/var/lib/postgresql/data
     healthcheck:

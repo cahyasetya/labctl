@@ -3,7 +3,8 @@ package catalog
 
 import (
 	_ "embed"
-	"fmt"
+	"strconv"
+	"strings"
 )
 
 var (
@@ -17,34 +18,45 @@ var (
 	redis []byte
 )
 
-// Service is one entry in the catalog.
+// Service is something labctl can run: a built-in one, or the user's own
+// compose file.
 type Service struct {
-	Name    string
-	Port    int      // main port, the same on the host and in the container
-	Compose []byte   // compose file contents
-	URL     string   // connection URL with %d for the port
-	Shell   []string // interactive command to run in the container
+	Name  string
+	Port  int      // main port on the host; 0 if not known
+	URL   string   // connection URL, with {port} for the port; may be empty
+	Shell []string // interactive command to run in a container; may be empty
+
+	// Built-in services only.
+	Compose       []byte // compose file contents
+	ContainerPort int    // what Port leads to inside the container
+	Image         string // replaces the default image if set
+
+	// The user's own services only.
+	File         string // absolute path of the compose file
+	ShellService string // compose service that Shell runs in
 }
-
-// Container is the name compose gives the service's main container.
-func (s Service) Container() string { return s.Project() + "-" + s.Name + "-1" }
-
-// Address is the connection URL on the given host port.
-func (s Service) Address(port int) string { return fmt.Sprintf(s.URL, port) }
 
 // Project is the compose project the service runs in.
 func (s Service) Project() string { return "labctl-" + s.Name }
 
+// Container is the name compose gives a built-in service's container.
+func (s Service) Container() string { return s.Project() + "-" + s.Name + "-1" }
+
+// Address is the connection URL on the given host port.
+func (s Service) Address(port int) string {
+	return strings.ReplaceAll(s.URL, "{port}", strconv.Itoa(port))
+}
+
 // All returns the built-in services in display order.
 func All() []Service {
 	return []Service{
-		{Name: "postgres", Port: 5432, Compose: postgres,
-			URL: "postgres://dev:dev@localhost:%d/dev", Shell: []string{"psql", "-U", "dev", "dev"}},
-		{Name: "scylla", Port: 9042, Compose: scylla,
-			URL: "127.0.0.1:%d", Shell: []string{"cqlsh", "127.0.0.1"}},
-		{Name: "kafka", Port: 9092, Compose: kafka,
-			URL: "localhost:%d", Shell: []string{"sh", "-c", "cd /opt/kafka/bin && exec bash"}},
-		{Name: "redis", Port: 6379, Compose: redis,
-			URL: "redis://localhost:%d", Shell: []string{"redis-cli"}},
+		{Name: "postgres", Port: 5432, ContainerPort: 5432, Compose: postgres,
+			URL: "postgres://dev:dev@localhost:{port}/dev", Shell: []string{"psql", "-U", "dev", "dev"}},
+		{Name: "scylla", Port: 9042, ContainerPort: 9042, Compose: scylla,
+			URL: "127.0.0.1:{port}", Shell: []string{"cqlsh", "127.0.0.1"}},
+		{Name: "kafka", Port: 9092, ContainerPort: 9092, Compose: kafka,
+			URL: "localhost:{port}", Shell: []string{"sh", "-c", "cd /opt/kafka/bin && exec bash"}},
+		{Name: "redis", Port: 6379, ContainerPort: 6379, Compose: redis,
+			URL: "redis://localhost:{port}", Shell: []string{"redis-cli"}},
 	}
 }

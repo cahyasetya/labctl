@@ -62,6 +62,7 @@ A proposal; change it as the code teaches you better.
 | `cmd/labctl` | entry point |
 | `internal/tui` | screens and keys; no direct Docker calls |
 | `internal/catalog` | service definitions and embedded compose files |
+| `internal/config` | reads `~/.config/labctl/config.yaml` and applies it to the catalog |
 | `internal/compose` | runs `docker compose`, parses its output |
 | `internal/engine` | live data from the Docker SDK |
 | `internal/backend` | joins the two for the TUI, checks for port conflicts |
@@ -72,7 +73,8 @@ Rules worth keeping:
 - The TUI depends on a small interface, so it can be tested without Docker.
 - Each service is its own compose project named `labctl-<service>`, so labctl
   never touches unrelated containers.
-- Readiness comes from compose `healthcheck` entries.
+- Readiness comes from compose `healthcheck` entries. Without one a service is
+  shown as running, never as ready.
 
 ## Errors to handle
 

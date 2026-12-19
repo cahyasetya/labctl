@@ -1,11 +1,12 @@
+# labctl sets LABCTL_IMAGE and LABCTL_PORT from the user's config file.
 name: labctl-redis
 
 services:
   redis:
-    image: redis:8.12.2-alpine
+    image: ${LABCTL_IMAGE:-redis:8.12.2-alpine}
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${LABCTL_PORT:-6379}:6379"
     volumes:
       - data:/data
     healthcheck:

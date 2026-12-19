@@ -54,7 +54,7 @@ func TestStateOf(t *testing.T) {
 		in   []container
 		want State
 	}{
-		"no healthcheck":       {[]container{{State: "running"}}, Ready},
+		"no healthcheck":       {[]container{{State: "running"}}, Running},
 		"unhealthy":            {[]container{{State: "running", Health: "unhealthy"}}, Unhealthy},
 		"created, not started": {[]container{{State: "created"}}, Stopped},
 		"clean exit":           {[]container{{State: "exited"}}, Stopped},
@@ -96,10 +96,62 @@ func TestCommandsTargetTheServiceProject(t *testing.T) {
 	}
 }
 
+func TestOwnFilesRunFromTheirFolder(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := catalog.Service{Name: "mine", File: filepath.Join(dir, "app.yml"), ShellService: "web", Shell: []string{"bash"}}
+	log := filepath.Join(t.TempDir(), "log")
+	c := fakeDocker(t, `pwd > `+log+`; echo "$*" >> `+log)
+	if err := c.Up(context.Background(), own); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := dir + "\ncompose --progress quiet --project-name labctl-mine --project-directory " + dir + " --file " + own.File + " up --detach\n"
+	if string(b) != want {
+		t.Errorf("got  %s\nwant %s", b, want)
+	}
+	if got := strings.Join(c.Shell(own).Args, " "); !strings.HasSuffix(got, "--file "+own.File+" exec web bash") {
+		t.Errorf("shell: %s", got)
+	}
+}
+
+func TestPorts(t *testing.T) {
+	got, err := fakeDocker(t, `echo '{"services":{"a":{"ports":[{"published":"9200","protocol":"tcp"},{"published":"53","protocol":"udp"}]},"b":{"ports":[{"published":"81"},{"target":5}]},"c":{}}}'`).
+		Ports(context.Background(), svc)
+	if err != nil || len(got) != 2 || got[0] != 81 || got[1] != 9200 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+}
+
 func TestErrorsIncludeStderr(t *testing.T) {
 	err := fakeDocker(t, "echo 'port is already allocated' >&2; exit 1").Up(context.Background(), svc)
 	if err == nil || !strings.Contains(err.Error(), "port is already allocated") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestErrorsLeaveOutWarnings(t *testing.T) {
+	err := fakeDocker(t, `echo 'time="2026" level=warning msg="version is obsolete"' >&2; echo 'real problem' >&2; exit 1`).Up(context.Background(), svc)
+	if err == nil || err.Error() != "real problem" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestStatusWhileContainersAreRemoved(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	c := fakeDocker(t, `echo x >> `+log+`
+[ $(grep -c . `+log+`) -le 2 ] && { echo 'Error response from daemon: No such container: abc' >&2; exit 1; }
+exit 0`)
+	if got, err := c.Status(context.Background(), svc); err != nil || got != Stopped {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if _, err := fakeDocker(t, "echo 'No such container: abc' >&2; exit 1").Status(context.Background(), svc); err == nil {
+		t.Fatal("a lasting failure should be reported")
 	}
 }
 

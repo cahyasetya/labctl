@@ -99,23 +99,6 @@ func (l *logView) scroll(by int) {
 	l.back = max(min(l.back+by, len(l.lines)-1), 0)
 }
 
-func (l *logView) key(key string, rows int) {
-	switch key {
-	case "up", "k":
-		l.scroll(1)
-	case "down", "j":
-		l.scroll(-1)
-	case "pgup", "b":
-		l.scroll(rows)
-	case "pgdown", "space", "f":
-		l.scroll(-rows)
-	case "home", "g":
-		l.scroll(len(l.lines))
-	case "end", "G":
-		l.back = 0
-	}
-}
-
 // visible returns the rows to show, wrapping long lines to the width.
 func (l *logView) visible(width, rows int) []string {
 	wrap := func(line string) []string {

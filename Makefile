@@ -1,10 +1,12 @@
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null)
+
 .PHONY: run build test integration check fmt
 
 run:
 	go run ./cmd/labctl
 
 build:
-	go build -o bin/labctl ./cmd/labctl
+	go build -ldflags "-X main.version=$(VERSION)" -o bin/labctl ./cmd/labctl
 
 test:
 	go test -race ./...

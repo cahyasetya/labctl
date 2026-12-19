@@ -1,8 +1,9 @@
+# labctl sets LABCTL_IMAGE and LABCTL_PORT from the user's config file.
 name: labctl-scylla
 
 services:
   scylla:
-    image: scylladb/scylla:2026.4.2
+    image: ${LABCTL_IMAGE:-scylladb/scylla:2026.4.2}
     # One core and 1 GB. Do not add a tight mem_limit: Scylla sets aside over 1 GB
     # of the container's limit for the system and then refuses to start.
     # Node addresses are loopback so the saved data does not
@@ -18,7 +19,7 @@ services:
       - --rpc-address=0.0.0.0
       - --broadcast-rpc-address=127.0.0.1
     ports:
-      - "127.0.0.1:9042:9042"
+      - "127.0.0.1:${LABCTL_PORT:-9042}:9042"
     volumes:
       - data:/var/lib/scylla
     healthcheck:
