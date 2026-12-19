@@ -207,7 +207,7 @@ func (m Model) renderDashboard() string {
 	var b strings.Builder
 	b.WriteString(bold.Render(title))
 	if u := m.newest(rows[0].key); u.Cores > 0 {
-		b.WriteString(faint.Render(fmt.Sprintf("  Docker has %d cores and %s of memory", u.Cores, size(u.MemoryLimit))))
+		b.WriteString(faint.Render(fmt.Sprintf("  %d cores, up to %s of memory for a container", u.Cores, size(u.MemoryLimit))))
 	}
 	b.WriteString("\n\n")
 	footer := faint.Render(hints(dashboardKeys())) + "\n"

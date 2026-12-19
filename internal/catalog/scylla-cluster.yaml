@@ -25,7 +25,7 @@ x-node: &node
 services:
   node1:
     <<: *node
-    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --prometheus-address=0.0.0.0 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack1 --rpc-address=0.0.0.0 --broadcast-rpc-address=127.0.0.1
+    command: --smp=${LABCTL_CPUS:-1} --memory=${LABCTL_MEMORY:-750M} --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --prometheus-address=0.0.0.0 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack1 --rpc-address=0.0.0.0 --broadcast-rpc-address=127.0.0.1
     ports:
       - "127.0.0.1:${LABCTL_PORT:-9043}:9042"
     volumes:
@@ -35,7 +35,7 @@ services:
         ipv4_address: 10.213.43.11
   node2:
     <<: *node
-    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --prometheus-address=0.0.0.0 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack2 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.12
+    command: --smp=${LABCTL_CPUS:-1} --memory=${LABCTL_MEMORY:-750M} --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --prometheus-address=0.0.0.0 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack2 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.12
     depends_on: [node1]
     volumes:
       - data2:/var/lib/scylla
@@ -44,7 +44,7 @@ services:
         ipv4_address: 10.213.43.12
   node3:
     <<: *node
-    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --prometheus-address=0.0.0.0 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack3 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.13
+    command: --smp=${LABCTL_CPUS:-1} --memory=${LABCTL_MEMORY:-750M} --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --prometheus-address=0.0.0.0 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack3 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.13
     depends_on: [node1, node2]
     volumes:
       - data3:/var/lib/scylla
@@ -54,7 +54,7 @@ services:
   node4:
     <<: *node
     profiles: [more]
-    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --prometheus-address=0.0.0.0 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack1 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.14
+    command: --smp=${LABCTL_CPUS:-1} --memory=${LABCTL_MEMORY:-750M} --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --prometheus-address=0.0.0.0 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack1 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.14
     depends_on: [node1]
     volumes:
       - data4:/var/lib/scylla
@@ -64,7 +64,7 @@ services:
   node5:
     <<: *node
     profiles: [more]
-    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --prometheus-address=0.0.0.0 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack2 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.15
+    command: --smp=${LABCTL_CPUS:-1} --memory=${LABCTL_MEMORY:-750M} --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --prometheus-address=0.0.0.0 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack2 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.15
     depends_on: [node1]
     volumes:
       - data5:/var/lib/scylla

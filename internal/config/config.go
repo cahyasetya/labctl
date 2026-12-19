@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,6 +22,10 @@ type entry struct {
 	Port  int    `yaml:"port"`
 	Image string `yaml:"image"` // built-in services only
 	Nodes *int   `yaml:"nodes"` // built-in clusters only
+
+	// For each node; built-in services only.
+	Memory string   `yaml:"memory"`
+	CPUs   *float64 `yaml:"cpus"` // whole; an int would drop the rest silently
 
 	// The user's own services only.
 	File  string `yaml:"file"`
@@ -41,6 +46,34 @@ func Path() (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, ".config", "labctl", "config.yaml"), nil
+}
+
+// example is what a new config file starts with.
+const example = `# Settings for labctl. Press E in labctl to edit this file: when you close it,
+# labctl offers to restart the running services that you changed. Data is kept.
+#
+# Remove the # in front of a line to use it. memory and cpus are for each node.
+services:
+  # postgres: {memory: 512M, cpus: 1, port: 5440}
+  # scylla: {memory: 2G, cpus: 2}
+  # scylla-cluster: {memory: 1G, nodes: 3}
+  # redpanda: {memory: 1G}
+`
+
+// Create writes an example config file if there is none yet.
+func Create(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(example)
+	return errors.Join(err, f.Close())
 }
 
 // Load returns the built-in services with the config file at path applied. The
@@ -100,7 +133,7 @@ func apply(services []catalog.Service, builtins int, name string, node *yaml.Nod
 			continue
 		}
 		if e.File != "" || e.URL != "" || e.Shell != nil {
-			return services, errors.New("this is a built-in service, so only port and image can be set; use another name for your own")
+			return services, errors.New("this is a built-in service, so only port, image, memory, cpus and nodes can be set; use another name for your own")
 		}
 		if e.Nodes != nil {
 			if s.MaxNodes == 0 {
@@ -117,6 +150,16 @@ func apply(services []catalog.Service, builtins int, name string, node *yaml.Nod
 		if e.Port != 0 {
 			s.Port = e.Port
 		}
+		if e.Memory != "" && !validMemory.MatchString(e.Memory) {
+			return services, fmt.Errorf("memory %q should be a whole number with M or G, such as 512M or 2G", e.Memory)
+		}
+		if e.CPUs != nil {
+			if *e.CPUs < 1 || *e.CPUs != math.Trunc(*e.CPUs) {
+				return services, errors.New("cpus should be a whole number of cores, at least 1")
+			}
+			s.CPUs = int(*e.CPUs)
+		}
+		s.Memory = e.Memory
 		s.Image = e.Image
 		return services, nil
 	}
@@ -127,6 +170,8 @@ func apply(services []catalog.Service, builtins int, name string, node *yaml.Nod
 	}
 	return append(services, s), nil
 }
+
+var validMemory = regexp.MustCompile(`^[1-9][0-9]*[MG]$`)
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
@@ -141,6 +186,9 @@ func own(name string, e entry, dir string) (catalog.Service, error) {
 	}
 	if e.Image != "" {
 		return s, errors.New("image only works for built-in services; change it in the compose file")
+	}
+	if e.Memory != "" || e.CPUs != nil {
+		return s, errors.New("memory and cpus only work for built-in services; set limits in the compose file")
 	}
 	if e.Nodes != nil {
 		return s, errors.New("nodes only works for built-in clusters")

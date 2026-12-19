@@ -54,23 +54,25 @@ type Model struct {
 	// applied are dropped.
 	seq, applied int
 
-	checked   bool  // the first refresh has finished
-	dockerErr error // why Docker is unavailable, if it is
-	states    map[string]compose.State
-	details   map[string]engine.Details // by compose project
-	busy      map[string]string         // service name to the action under way
-	statusErr error
-	actionErr error
-	notice    string
-	resetting string         // service waiting for the user to confirm a reset
-	sizing    string         // service waiting for the user to give its number of nodes
-	nodes     map[string]int // nodes that each created cluster has
-	logs      *logView
-	list      *nodeList
-	dash      *dashboard
-	history   map[string][]sample // of recent usage
-	help      bool
-	configErr error
+	checked    bool  // the first refresh has finished
+	dockerErr  error // why Docker is unavailable, if it is
+	states     map[string]compose.State
+	details    map[string]engine.Details // by compose project
+	busy       map[string]string         // service name to the action under way
+	statusErr  error
+	actionErr  error
+	notice     string
+	resetting  string         // service waiting for the user to confirm a reset
+	sizing     string         // service waiting for the user to give its number of nodes
+	nodes      map[string]int // nodes that each created cluster has
+	logs       *logView
+	list       *nodeList
+	dash       *dashboard
+	history    map[string][]sample // of recent usage
+	help       bool
+	configErr  error
+	config     *Config
+	restarting []string // changed services waiting for the user to confirm a restart
 }
 
 type (
@@ -225,6 +227,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.actionErr = fmt.Errorf("%s: open shell: %w", msg.service, msg.err)
 		}
+	case editedMsg:
+		if msg.err != nil {
+			m.actionErr = fmt.Errorf("editor: %w", msg.err)
+			return m, nil
+		}
+		return m.reload()
 	case logMsg:
 		if m.logs == nil || m.logs.id != msg.id {
 			return m, nil // from a view that is closed

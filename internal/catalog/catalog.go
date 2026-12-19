@@ -43,7 +43,12 @@ type Service struct {
 	Compose       []byte // compose file contents
 	ContainerPort int    // what Port leads to inside the container; 0 if it is always the same as Port
 	Image         string // replaces the default image if set
-	Note          string // extra advice on connecting, with {port} and {port2}
+	Memory        string // for each node, such as 512M or 2G; empty is the default
+	CPUs          int    // cores for each node; 0 is the default
+	// It cannot start with fewer cores than before while it has data. The
+	// default is 1.
+	KeepsCores bool
+	Note       string // extra advice on connecting, with {port} and {port2}
 	// Commands for managing the service, to show as examples in a shell on any
 	// of its nodes. They change nothing.
 	Tools []string
@@ -162,12 +167,12 @@ func All() []Service {
 		{Name: "scylla", Port: 9042, ContainerPort: 9042, Compose: scylla,
 			URL: "127.0.0.1:{port}", Shell: []string{"cqlsh", "127.0.0.1"},
 			Tools:   []string{"nodetool status", "cqlsh 127.0.0.1"},
-			Metrics: []Scrape{{Containers: "scylla", Port: 9180, Path: "/metrics"}}},
+			Metrics: []Scrape{{Containers: "scylla", Port: 9180, Path: "/metrics"}}, KeepsCores: true},
 		{Name: "scylla-cluster", Port: 9043, ContainerPort: 9042, Compose: scyllaCluster,
 			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"cqlsh", "127.0.0.1"},
 			Tools:   []string{"nodetool status", "nodetool describecluster", "cqlsh 127.0.0.1"},
-			Metrics: []Scrape{{Containers: "node", Port: 9180, Path: "/metrics"}},
-			Nodes:   3, MaxNodes: 5, Note: "Set your driver to use only this address; the README shows how."},
+			Metrics: []Scrape{{Containers: "node", Port: 9180, Path: "/metrics"}}, KeepsCores: true,
+			Nodes: 3, MaxNodes: 5, Note: "Set your driver to use only this address; the README shows how."},
 		{Name: "redpanda", Port: 9092, ContainerPort: 9092, Compose: redpanda,
 			URL: "localhost:{port}", ShellService: "node1", Shell: []string{"bash"}, Env: []string{"RPK_BROKERS=node1:29092,node2:29092,node3:29092"},
 			Tools:   []string{"rpk cluster info", "rpk cluster health", "rpk topic list", "rpk group list"},

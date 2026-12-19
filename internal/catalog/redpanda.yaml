@@ -22,8 +22,8 @@ services:
       - redpanda
       - start
       - --mode=dev-container
-      - --smp=1
-      - --memory=750M
+      - --smp=${LABCTL_CPUS:-1}
+      - --memory=${LABCTL_MEMORY:-750M}
       - --default-log-level=warn
       - --kafka-addr=HOST://0.0.0.0:9092,INTERNAL://0.0.0.0:29092
       - --advertise-kafka-addr=HOST://localhost:${LABCTL_PORT:-9092},INTERNAL://node1:29092
@@ -39,8 +39,8 @@ services:
       - redpanda
       - start
       - --mode=dev-container
-      - --smp=1
-      - --memory=750M
+      - --smp=${LABCTL_CPUS:-1}
+      - --memory=${LABCTL_MEMORY:-750M}
       - --default-log-level=warn
       - --kafka-addr=HOST://0.0.0.0:9092,INTERNAL://0.0.0.0:29092
       - --advertise-kafka-addr=HOST://localhost:${LABCTL_PORT_2:-9093},INTERNAL://node2:29092
@@ -58,8 +58,8 @@ services:
       - redpanda
       - start
       - --mode=dev-container
-      - --smp=1
-      - --memory=750M
+      - --smp=${LABCTL_CPUS:-1}
+      - --memory=${LABCTL_MEMORY:-750M}
       - --default-log-level=warn
       - --kafka-addr=HOST://0.0.0.0:9092,INTERNAL://0.0.0.0:29092
       - --advertise-kafka-addr=HOST://localhost:${LABCTL_PORT_3:-9094},INTERNAL://node3:29092
@@ -78,8 +78,8 @@ services:
       - redpanda
       - start
       - --mode=dev-container
-      - --smp=1
-      - --memory=750M
+      - --smp=${LABCTL_CPUS:-1}
+      - --memory=${LABCTL_MEMORY:-750M}
       - --default-log-level=warn
       - --kafka-addr=HOST://0.0.0.0:9092,INTERNAL://0.0.0.0:29092
       - --advertise-kafka-addr=HOST://localhost:${LABCTL_PORT_4:-9095},INTERNAL://node4:29092
@@ -98,8 +98,8 @@ services:
       - redpanda
       - start
       - --mode=dev-container
-      - --smp=1
-      - --memory=750M
+      - --smp=${LABCTL_CPUS:-1}
+      - --memory=${LABCTL_MEMORY:-750M}
       - --default-log-level=warn
       - --kafka-addr=HOST://0.0.0.0:9092,INTERNAL://0.0.0.0:29092
       - --advertise-kafka-addr=HOST://localhost:${LABCTL_PORT_5:-9096},INTERNAL://node5:29092

@@ -9,8 +9,8 @@ services:
     # Node addresses are loopback so the saved data does not
     # depend on the container's IP, which changes between starts.
     command:
-      - --smp=1
-      - --memory=1G
+      - --smp=${LABCTL_CPUS:-1}
+      - --memory=${LABCTL_MEMORY:-1G}
       - --overprovisioned=1
       # Leave async I/O slots (fs.aio-max-nr) for scylla-cluster.
       - --max-networking-io-control-blocks=5000

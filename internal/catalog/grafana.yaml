@@ -6,6 +6,8 @@ name: labctl-grafana
 services:
   grafana:
     image: ${LABCTL_IMAGE:-grafana/grafana:13.3.3}
+    mem_limit: ${LABCTL_MEMORY:-0} # 0 is no limit
+    cpus: ${LABCTL_CPUS:-0}
     environment:
       # Only this machine can reach it, so there is nothing to log in to.
       GF_AUTH_ANONYMOUS_ENABLED: "true"

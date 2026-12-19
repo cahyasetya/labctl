@@ -30,6 +30,7 @@ writes `bin/labctl`.
 | `c` | copy its connection URL |
 | `R` | reset: delete its containers and data, after you confirm |
 | `n` | change the number of nodes of `scylla-cluster` or `redpanda` |
+| `E` | edit the config file, for example to change memory or ports |
 | `?` | list every key |
 | `q` | quit; services keep running |
 
@@ -177,8 +178,11 @@ them. A program in a container has to share their network, for example with
 
 ## Config
 
-Optional, in `~/.config/labctl/config.yaml` (or under `$XDG_CONFIG_HOME`).
-Restart labctl after changing it.
+Optional, in `~/.config/labctl/config.yaml` (or under `$XDG_CONFIG_HOME`). Press
+`E` to edit it in your `$VISUAL` or `$EDITOR`. When you close the editor, labctl
+offers to restart the running services that you changed; they keep their data. An
+editor with its own window has to wait until you close the file, such as
+`EDITOR="code --wait"`.
 
 ```yaml
 services:
@@ -186,6 +190,8 @@ services:
   postgres:
     port: 5440
     image: postgres:16-alpine
+    memory: 512M                   # M or G; for each node of a cluster
+    cpus: 1                        # whole cores; for each node of a cluster
 
   # How many nodes to create at the first start.
   scylla-cluster:
@@ -205,6 +211,12 @@ services:
   separate from ones you made by running the file yourself.
 - Services without a healthcheck show `running` instead of `ready`, because
   labctl cannot tell when they accept connections.
+- `memory` and `cpus` are limits: a service that needs more memory is stopped by
+  Docker. Scylla and Redpanda set the memory aside for themselves instead; they
+  use 1 core and 750M for each node by default, and 1G for the single `scylla`.
+  For `grafana` they do not count for its Prometheus.
+- Scylla cannot go back to fewer `cpus` while it has data. Raise it again, or
+  reset the service.
 - Relative paths start from the config file's folder.
 - A database usually cannot open data from another major version. Reset the
   service after such a change. The built-in Postgres supports images up to 17;

@@ -7,6 +7,8 @@ name: labctl-redis-cluster
 # 127.0.0.1 with a port each, the same inside and outside.
 x-node: &node
   image: ${LABCTL_IMAGE:-redis:8.12.2-alpine}
+  mem_limit: ${LABCTL_MEMORY:-0} # 0 is no limit
+  cpus: ${LABCTL_CPUS:-0}
   network_mode: "service:network"
   command:
     - sh

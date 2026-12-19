@@ -77,6 +77,7 @@ func TestServiceKeepsDataAcrossRestart(t *testing.T) {
 				s.ShellService = s.Name
 			}
 			s.Name = "itest-" + s.Name
+			s.Port += 10000 // the usual ports may be in use
 			container := s.Container()
 			c := New()
 			t.Cleanup(func() {
@@ -89,6 +90,7 @@ func TestServiceKeepsDataAcrossRestart(t *testing.T) {
 				}
 			})
 
+			inPlace := false
 			start := func() {
 				t.Helper()
 				begin := time.Now()
@@ -104,7 +106,8 @@ func TestServiceKeepsDataAcrossRestart(t *testing.T) {
 						t.Logf("ready after %s", time.Since(begin).Round(100*time.Millisecond))
 						return
 					}
-					if got != Starting {
+					// Nodes that are replaced one by one miss each other for a moment.
+					if got != Starting && !(inPlace && got == Unhealthy) {
 						t.Fatalf("got %q while starting", got)
 					}
 					time.Sleep(200 * time.Millisecond)
@@ -132,9 +135,24 @@ func TestServiceKeepsDataAcrossRestart(t *testing.T) {
 			if got, err := c.Status(ctx, s); err != nil || got != Stopped {
 				t.Fatalf("after down: %q, %v", got, err)
 			}
+			s.Memory, s.CPUs = "800M", 2
 			start()
 			if got := sh(probe.read); got != "42" {
 				t.Fatalf("got %q, want 42", got)
+			}
+			if got := sh(`docker inspect $C --format '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.Config.Cmd}}'`); !strings.HasPrefix(got, "838860800 2000000000 ") &&
+				!(strings.Contains(got, "--memory=800M") && strings.Contains(got, "--smp=2")) {
+				t.Errorf("limits not used: %s", got)
+			}
+			// Back to the defaults while it runs, as after editing the config.
+			inPlace = true
+			s.Memory = ""
+			if !s.KeepsCores {
+				s.CPUs = 0
+			}
+			start()
+			if got := sh(probe.read); got != "42" {
+				t.Fatalf("after removing the limits: got %q, want 42", got)
 			}
 		})
 	}
