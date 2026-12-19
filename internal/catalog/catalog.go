@@ -14,8 +14,8 @@ var (
 	scylla []byte
 	//go:embed scylla-cluster.yaml
 	scyllaCluster []byte
-	//go:embed kafka.yaml
-	kafka []byte
+	//go:embed redpanda.yaml
+	redpanda []byte
 	//go:embed redis.yaml
 	redis []byte
 )
@@ -32,12 +32,16 @@ type Service struct {
 	Compose       []byte // compose file contents
 	ContainerPort int    // what Port leads to inside the container
 	Image         string // replaces the default image if set
-	Note          string // extra advice on connecting
+	Note          string // extra advice on connecting, with {port} and {port2}
 
 	// Built-in clusters only. Their compose services are called node1, node2 and
 	// so on, with volumes data1, data2 and so on.
 	Nodes    int // how many to create at the first start
 	MaxNodes int
+	Redpanda bool // nodes leave the Redpanda way instead of the Scylla way
+	// Each node has its own host port, counting up from Port. Otherwise only the
+	// first node can be reached.
+	PortPerNode bool
 
 	// Compose service that Shell runs in. For built-in services it can be left
 	// empty if it is the same as Name.
@@ -59,8 +63,28 @@ func (s Service) Container() string {
 }
 
 // Address is the connection URL on the given host port.
-func (s Service) Address(port int) string {
-	return strings.ReplaceAll(s.URL, "{port}", strconv.Itoa(port))
+func (s Service) Address(port int) string { return fillPorts(s.URL, port) }
+
+// Advice is the Note on the given host port.
+func (s Service) Advice(port int) string { return fillPorts(s.Note, port) }
+
+// fillPorts puts port in place of {port} and the one after it in place of
+// {port2}.
+func fillPorts(text string, port int) string {
+	return strings.NewReplacer("{port}", strconv.Itoa(port), "{port2}", strconv.Itoa(port+1)).Replace(text)
+}
+
+// Addresses is the connection URL for a cluster of the given size: one address
+// for each node that can be reached, separated by commas.
+func (s Service) Addresses(port, nodes int) string {
+	if !s.PortPerNode {
+		return s.Address(port)
+	}
+	all := make([]string, nodes)
+	for i := range all {
+		all[i] = s.Address(port + i)
+	}
+	return strings.Join(all, ",")
 }
 
 // All returns the built-in services in display order.
@@ -73,8 +97,9 @@ func All() []Service {
 		{Name: "scylla-cluster", Port: 9043, ContainerPort: 9042, Compose: scyllaCluster,
 			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"cqlsh", "127.0.0.1"},
 			Nodes: 3, MaxNodes: 5, Note: "Set your driver to use only this address; the README shows how."},
-		{Name: "kafka", Port: 9092, ContainerPort: 9092, Compose: kafka,
-			URL: "localhost:{port}", Shell: []string{"sh", "-c", "cd /opt/kafka/bin && exec bash"}},
+		{Name: "redpanda", Port: 9092, ContainerPort: 9092, Compose: redpanda,
+			URL: "localhost:{port}", ShellService: "node1", Shell: []string{"env", "RPK_BROKERS=node1:29092", "bash"},
+			Nodes: 3, MaxNodes: 5, Redpanda: true, PortPerNode: true, Note: "Works with any Kafka client."},
 		{Name: "redis", Port: 6379, ContainerPort: 6379, Compose: redis,
 			URL: "redis://localhost:{port}", Shell: []string{"redis-cli"}},
 	}

@@ -105,8 +105,9 @@ func TestNodes(t *testing.T) {
 	for entry, want := range map[string]string{
 		"scylla-cluster: {nodes: 0}":      "between 1 and 5",
 		"scylla-cluster: {nodes: 6}":      "between 1 and 5",
-		"redis: {nodes: 2}":               "only works for scylla-cluster",
-		"mine: {file: app.yml, nodes: 2}": "only works for scylla-cluster",
+		"redpanda: {port: 65533}":         "at most 65531",
+		"redis: {nodes: 2}":               "only works for built-in clusters",
+		"mine: {file: app.yml, nodes: 2}": "only works for built-in clusters",
 	} {
 		if _, _, err := load(t, "services: {"+entry+"}"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", entry, err)

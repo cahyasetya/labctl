@@ -1,0 +1,120 @@
+# labctl sets LABCTL_IMAGE and the LABCTL_PORT variables from the user's config file.
+name: labctl-redpanda
+
+x-node: &node
+  image: ${LABCTL_IMAGE:-redpandadata/redpanda:v26.3.2}
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fs localhost:9644/v1/status/ready | grep -q '\"ready\"'"]
+    interval: 5s
+    timeout: 3s
+    retries: 6
+    start_period: 90s
+    start_interval: 1s
+
+# Programs on this machine use localhost and a port per broker. Containers on the
+# labctl-redpanda_default network use node1:29092. Brokers pick their own ids,
+# because the id of a removed broker cannot be used again. labctl names the
+# brokers to start; plain docker compose starts three.
+services:
+  node1:
+    <<: *node
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=750M
+      - --default-log-level=warn
+      - --kafka-addr=HOST://0.0.0.0:9092,INTERNAL://0.0.0.0:29092
+      - --advertise-kafka-addr=HOST://localhost:${LABCTL_PORT:-9092},INTERNAL://node1:29092
+      - --rpc-addr=0.0.0.0:33145
+      - --advertise-rpc-addr=node1:33145
+    ports:
+      - "127.0.0.1:${LABCTL_PORT:-9092}:9092"
+    volumes:
+      - data1:/var/lib/redpanda/data
+  node2:
+    <<: *node
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=750M
+      - --default-log-level=warn
+      - --kafka-addr=HOST://0.0.0.0:9092,INTERNAL://0.0.0.0:29092
+      - --advertise-kafka-addr=HOST://localhost:${LABCTL_PORT_2:-9093},INTERNAL://node2:29092
+      - --rpc-addr=0.0.0.0:33145
+      - --advertise-rpc-addr=node2:33145
+      - --seeds=node1:33145
+    depends_on: [node1]
+    ports:
+      - "127.0.0.1:${LABCTL_PORT_2:-9093}:9092"
+    volumes:
+      - data2:/var/lib/redpanda/data
+  node3:
+    <<: *node
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=750M
+      - --default-log-level=warn
+      - --kafka-addr=HOST://0.0.0.0:9092,INTERNAL://0.0.0.0:29092
+      - --advertise-kafka-addr=HOST://localhost:${LABCTL_PORT_3:-9094},INTERNAL://node3:29092
+      - --rpc-addr=0.0.0.0:33145
+      - --advertise-rpc-addr=node3:33145
+      - --seeds=node1:33145
+    depends_on: [node1]
+    ports:
+      - "127.0.0.1:${LABCTL_PORT_3:-9094}:9092"
+    volumes:
+      - data3:/var/lib/redpanda/data
+  node4:
+    <<: *node
+    profiles: [more]
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=750M
+      - --default-log-level=warn
+      - --kafka-addr=HOST://0.0.0.0:9092,INTERNAL://0.0.0.0:29092
+      - --advertise-kafka-addr=HOST://localhost:${LABCTL_PORT_4:-9095},INTERNAL://node4:29092
+      - --rpc-addr=0.0.0.0:33145
+      - --advertise-rpc-addr=node4:33145
+      - --seeds=node1:33145
+    depends_on: [node1]
+    ports:
+      - "127.0.0.1:${LABCTL_PORT_4:-9095}:9092"
+    volumes:
+      - data4:/var/lib/redpanda/data
+  node5:
+    <<: *node
+    profiles: [more]
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=750M
+      - --default-log-level=warn
+      - --kafka-addr=HOST://0.0.0.0:9092,INTERNAL://0.0.0.0:29092
+      - --advertise-kafka-addr=HOST://localhost:${LABCTL_PORT_5:-9096},INTERNAL://node5:29092
+      - --rpc-addr=0.0.0.0:33145
+      - --advertise-rpc-addr=node5:33145
+      - --seeds=node1:33145
+    depends_on: [node1]
+    ports:
+      - "127.0.0.1:${LABCTL_PORT_5:-9096}:9092"
+    volumes:
+      - data5:/var/lib/redpanda/data
+
+volumes:
+  data1:
+  data2:
+  data3:
+  data4:
+  data5:

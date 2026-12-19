@@ -8,7 +8,7 @@ import (
 )
 
 func TestEntriesAreComplete(t *testing.T) {
-	pinned := regexp.MustCompile(`(?m)^\s+image: \$\{LABCTL_IMAGE:-\S+:\d+\.\d+\S*\}$`)
+	pinned := regexp.MustCompile(`(?m)^\s+image: \$\{LABCTL_IMAGE:-\S+:v?\d+\.\d+\S*\}$`)
 	for _, s := range All() {
 		t.Run(s.Name, func(t *testing.T) {
 			file := string(s.Compose)

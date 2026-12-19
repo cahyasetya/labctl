@@ -34,11 +34,10 @@ var probes = map[string]struct{ write, read string }{
 		`docker exec $C cqlsh 127.0.0.1 -e "create keyspace k with replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 3}; create table k.kept (v int primary key); insert into k.kept (v) values (42)"`,
 		`docker exec $P-node3-1 cqlsh 127.0.0.1 -e "consistency all; select v from k.kept" | grep -ow 42`,
 	},
-	// Written through the listener for this machine, read from another
-	// container through the internal one.
-	"kafka": {
-		`echo 42 | docker exec -i $C /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 --topic kept`,
-		`docker run --rm --network ${P}_default $(docker inspect -f '{{.Config.Image}}' $C) /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:29092 --topic kept --from-beginning --max-messages 1 --timeout-ms 30000`,
+	// A copy on every broker, written through one and read through another.
+	"redpanda": {
+		`docker exec $C rpk -X brokers=node1:29092 topic create kept -r 3 && echo 42 | docker exec -i $C rpk -X brokers=node1:29092 topic produce kept`,
+		`docker exec $P-node3-1 rpk -X brokers=node3:29092 topic consume kept -n 1 -f '%v'`,
 	},
 }
 
@@ -227,4 +226,109 @@ func TestResizeScyllaCluster(t *testing.T) {
 		t.Fatal("should refuse")
 	}
 	settled(3, true)
+}
+
+// Resizes a real Redpanda cluster, with a few messages in it.
+func TestResizeRedpanda(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+	var s catalog.Service
+	for _, c := range catalog.All() {
+		if c.Redpanda {
+			s = c
+		}
+	}
+	s.Name = "itest-resize-redpanda"
+	c := New()
+	reset := func() {
+		if err := c.Reset(context.Background(), s); err != nil {
+			t.Error("cleanup:", err)
+		}
+	}
+	t.Cleanup(reset)
+	rpk := func(args ...string) string {
+		t.Helper()
+		out, err := c.rpk(ctx, s, args...)
+		if err != nil {
+			t.Fatalf("rpk %s: %v", args, err)
+		}
+		return string(out)
+	}
+	produce := func(topic string) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "docker", "exec", "-i", s.Container(), "rpk", "-X", "brokers=node1:29092", "topic", "produce", topic)
+		cmd.Stdin = strings.NewReader("a\nb\nc\n")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	settled := func(nodes int) {
+		t.Helper()
+		err := poll(ctx, 2*time.Minute, func() (bool, error) {
+			state, err := c.Status(ctx, s)
+			if err != nil || state != Ready {
+				return false, err
+			}
+			var brokers []struct {
+				Alive bool `json:"is_alive"`
+			}
+			if err := c.admin(ctx, s.Container(), "brokers", &brokers); err != nil {
+				return false, nil // still starting
+			}
+			alive := 0
+			for _, b := range brokers {
+				if b.Alive {
+					alive++
+				}
+			}
+			return alive == nodes && len(brokers) == nodes, nil
+		})
+		if err != nil {
+			t.Fatalf("waiting for %d brokers: %v", nodes, err)
+		}
+		if got, err := c.Nodes(ctx, s); err != nil || got != nodes {
+			t.Fatalf("got %d nodes, %v; want %d", got, err, nodes)
+		}
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	must(c.Up(ctx, s))
+	settled(3)
+	rpk("topic", "create", "kept", "-r", "3")
+	produce("kept")
+	rpk("topic", "consume", "kept", "-g", "readers", "-n", "1") // creates the consumer group data
+	must(c.SetNodes(ctx, s, 5))
+	settled(5)
+	must(c.Down(ctx, s))
+	must(c.Up(ctx, s))
+	settled(5)
+	must(c.SetNodes(ctx, s, 3))
+	settled(3)
+	err := c.SetNodes(ctx, s, 2)
+	t.Log("shrinking too far:", err)
+	if err == nil {
+		t.Fatal("should refuse")
+	}
+	settled(3)
+	if got := rpk("topic", "consume", "kept", "-n", "3", "-f", "%v"); got != "abc" {
+		t.Fatalf("got %q", got)
+	}
+
+	// Without data that needs three copies it can go down to one.
+	reset()
+	s.Nodes = 2
+	must(c.Up(ctx, s))
+	settled(2)
+	rpk("topic", "create", "one", "-p", "4", "-r", "1")
+	produce("one")
+	must(c.SetNodes(ctx, s, 1))
+	settled(1)
+	if got := rpk("topic", "consume", "one", "-n", "3", "-f", "%v"); len(got) != 3 {
+		t.Fatalf("got %q", got)
+	}
 }

@@ -370,3 +370,15 @@ func TestNumberOfNodes(t *testing.T) {
 	m, _ = press(loaded(&fake{state: compose.Ready}), 'n')
 	wantScreen(t, m, "one is not a cluster")
 }
+
+func TestEveryBrokerIsListed(t *testing.T) {
+	f := &fake{state: compose.Ready, nodes: 3, details: map[string]engine.Details{"labctl-c": {Ports: map[int]int{9092: 9094}}}}
+	m := New(f, []catalog.Service{{Name: "c", Port: 9092, ContainerPort: 9092, URL: "localhost:{port}", Nodes: 1, MaxNodes: 5, PortPerNode: true}}, nil)
+	m.copy = func(s string) tea.Cmd { return func() tea.Msg { return copiedMsg{text: s} } }
+	m, _ = send(m, m.refresh(true)())
+	m, _ = send(m, m.loadDetails())
+	wantScreen(t, m, "127.0.0.1:9092-9094")
+	m, cmd := press(m, 'c')
+	m, _ = send(m, cmd())
+	wantScreen(t, m, "Copied localhost:9092,localhost:9093,localhost:9094")
+}

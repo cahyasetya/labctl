@@ -229,10 +229,18 @@ func (m Model) run(s catalog.Service, label string, act func(context.Context, ca
 
 // port is the host port the service is on, or would be on once started.
 func (m Model) port(s catalog.Service) int {
-	if p := m.details[s.Project()].Ports[s.ContainerPort]; p != 0 {
+	if p := m.details[s.Project()].Ports[s.ContainerPort]; p != 0 && !s.PortPerNode {
 		return p
 	}
 	return s.Port
+}
+
+// nodeCount is how many nodes a cluster has, or will have once started.
+func (m Model) nodeCount(s catalog.Service) int {
+	if n := m.nodes[s.Name]; n > 0 {
+		return n
+	}
+	return s.Nodes
 }
 
 // copyText uses the system's clipboard command if there is one, because not

@@ -64,18 +64,24 @@ func (c *Client) Status(ctx context.Context, s catalog.Service) (State, error) {
 func (c *Client) Up(ctx context.Context, s catalog.Service) error {
 	ctx, cancel := context.WithTimeout(ctx, upTimeout)
 	defer cancel()
-	nodes := s.Nodes
-	if s.MaxNodes > 0 {
-		// A cluster that has data needs all of its nodes back.
-		have, err := c.Nodes(ctx, s)
-		if err != nil {
-			return err
-		}
-		if have > 0 {
-			nodes = have
-		}
+	nodes, err := c.nodesToStart(ctx, s)
+	if err != nil {
+		return err
 	}
 	return c.up(ctx, s, nodes)
+}
+
+// nodesToStart is how many nodes a cluster starts with. One that has data needs
+// all of its nodes back. It is 0 for services that are not clusters.
+func (c *Client) nodesToStart(ctx context.Context, s catalog.Service) (int, error) {
+	if s.MaxNodes == 0 {
+		return 0, nil
+	}
+	have, err := c.Nodes(ctx, s)
+	if err != nil || have > 0 {
+		return have, err
+	}
+	return s.Nodes, nil
 }
 
 func (c *Client) up(ctx context.Context, s catalog.Service, nodes int) error {
@@ -123,6 +129,11 @@ func (c *Client) SetNodes(ctx context.Context, s catalog.Service, nodes int) err
 	if nodes > have {
 		return c.up(ctx, s, nodes)
 	}
+	if s.Redpanda && nodes < have {
+		if err := c.checkCopies(ctx, s, nodes); err != nil {
+			return err
+		}
+	}
 	for i := have; i > nodes; i-- {
 		if err := c.removeNode(ctx, s, i); err != nil {
 			return fmt.Errorf("remove node%d: %w", i, err)
@@ -133,8 +144,23 @@ func (c *Client) SetNodes(ctx context.Context, s catalog.Service, nodes int) err
 
 func (c *Client) removeNode(ctx context.Context, s catalog.Service, i int) error {
 	node := fmt.Sprintf("node%d", i)
-	container := s.Project() + "-" + node + "-1"
-	// The node may have left already, if labctl was closed half way.
+	leave := c.leaveScylla
+	if s.Redpanda {
+		leave = c.leaveRedpanda
+	}
+	if err := leave(ctx, s, s.Project()+"-"+node+"-1"); err != nil {
+		return err
+	}
+	if _, err := c.compose(ctx, s, "rm", "--stop", "--force", node); err != nil {
+		return err
+	}
+	_, err := c.docker(ctx, "volume", "rm", fmt.Sprintf("%s_data%d", s.Project(), i))
+	return err
+}
+
+// leaveScylla makes a node hand over its data and leave the cluster. It does
+// nothing if the node has left already, as when labctl was closed half way.
+func (c *Client) leaveScylla(ctx context.Context, s catalog.Service, container string) error {
 	ip, err := c.docker(ctx, "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container)
 	if err != nil {
 		return err
@@ -147,16 +173,13 @@ func (c *Client) removeNode(ctx context.Context, s catalog.Service, i int) error
 	if err != nil {
 		return err
 	}
-	if slices.Contains(strings.Fields(string(members)), address) {
-		if _, err := c.docker(ctx, "exec", container, "nodetool", "decommission"); err != nil {
-			return err
-		}
+	if !slices.Contains(strings.Fields(string(members)), address) {
+		return nil
 	}
-	if _, err := c.compose(ctx, s, "rm", "--stop", "--force", node); err != nil {
-		return err
+	if _, err := c.docker(ctx, "exec", container, "nodetool", "decommission"); err != nil {
+		return fmt.Errorf("it stays, because the other nodes cannot take over its data: %w", err)
 	}
-	_, err = c.docker(ctx, "volume", "rm", fmt.Sprintf("%s_data%d", s.Project(), i))
-	return err
+	return nil
 }
 
 // Down stops a service and removes its containers. Volumes are kept.
@@ -175,7 +198,8 @@ func (c *Client) Reset(ctx context.Context, s catalog.Service) error {
 	return err
 }
 
-// Ports returns every TCP port the service publishes on the host.
+// Ports returns every TCP port that the service publishes on the host when it
+// starts.
 func (c *Client) Ports(ctx context.Context, s catalog.Service) ([]int, error) {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
@@ -191,8 +215,15 @@ func (c *Client) Ports(ctx context.Context, s catalog.Service) ([]int, error) {
 	if err := json.Unmarshal(out, &file); err != nil {
 		return nil, fmt.Errorf("read compose config: %w", err)
 	}
+	nodes, err := c.nodesToStart(ctx, s)
+	if err != nil {
+		return nil, err
+	}
 	var ports []int
-	for _, service := range file.Services {
+	for name, service := range file.Services {
+		if i, err := strconv.Atoi(strings.TrimPrefix(name, "node")); err == nil && s.MaxNodes > 0 && i > nodes {
+			continue // not used at this size
+		}
 		for _, p := range service.Ports {
 			// Not a number if Docker picks the port.
 			if n, err := strconv.Atoi(p.Published); err == nil && n != 0 && p.Protocol != "udp" {
@@ -247,6 +278,10 @@ func (c *Client) command(ctx context.Context, s catalog.Service, args ...string)
 		port = strconv.Itoa(s.Port)
 	}
 	cmd.Env = append(os.Environ(), "LABCTL_PORT="+port, "LABCTL_IMAGE="+s.Image)
+	// Services that publish several ports count up from the first.
+	for i := 2; i <= 9 && s.Port != 0; i++ {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("LABCTL_PORT_%d=%d", i, s.Port+i-1))
+	}
 	return cmd
 }
 
