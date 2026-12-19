@@ -10,7 +10,11 @@ Redis) on Docker.
 
 ## Install
 
-Download the file for your system from the repo's releases, unpack it, and put
+```sh
+brew install cahyasetya/tap/labctl
+```
+
+Or download the file for your system from the repo's releases, unpack it, and put
 `labctl` on your `PATH`. Or build it from a clone with `make build`, which
 writes `bin/labctl`.
 
