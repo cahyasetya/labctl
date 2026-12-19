@@ -26,6 +26,31 @@ writes `bin/labctl`.
 | `?` | list every key |
 | `q` | quit; services keep running |
 
+## Scylla cluster
+
+`scylla-cluster` runs three nodes, each in its own rack, so a keyspace with
+replication factor 3 has a copy on every node. It can run next to the
+single-node `scylla`.
+
+Programs on this machine connect through the first node, at `127.0.0.1:9043`.
+It passes queries on, so all three nodes are used. The nodes use the Docker
+network `10.213.43.0/24`.
+
+Drivers also try the other two nodes, which cannot be reached from outside
+Docker on a Mac. That can delay connecting by 5 seconds in Python and over 30 in
+Go, so tell the driver to use the first node only:
+
+```go
+cluster := gocql.NewCluster("127.0.0.1:9043")
+cluster.DisableInitialHostLookup = true
+```
+
+```python
+policy = WhiteListRoundRobinPolicy(["127.0.0.1"])  # from cassandra.policies
+profile = ExecutionProfile(load_balancing_policy=policy)  # from cassandra.cluster
+cluster = Cluster(["127.0.0.1"], port=9043, execution_profiles={EXEC_PROFILE_DEFAULT: profile})
+```
+
 ## Config
 
 Optional, in `~/.config/labctl/config.yaml` (or under `$XDG_CONFIG_HOME`).

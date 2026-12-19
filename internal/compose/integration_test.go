@@ -28,6 +28,11 @@ var probes = map[string]struct{ write, read string }{
 		`docker exec $C cqlsh 127.0.0.1 -e "create keyspace k with replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}; create table k.kept (v int primary key); insert into k.kept (v) values (42)"`,
 		`docker exec $C cqlsh 127.0.0.1 -e "select v from k.kept" | grep -o 42`,
 	},
+	// A copy on every node, read through another node with all of them answering.
+	"scylla-cluster": {
+		`docker exec $C cqlsh 127.0.0.1 -e "create keyspace k with replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 3}; create table k.kept (v int primary key); insert into k.kept (v) values (42)"`,
+		`docker exec $P-node3-1 cqlsh 127.0.0.1 -e "consistency all; select v from k.kept" | grep -ow 42`,
+	},
 	// Written through the listener for this machine, read from another
 	// container through the internal one.
 	"kafka": {
@@ -48,8 +53,11 @@ func TestServiceKeepsDataAcrossRestart(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 			defer cancel()
-			container := "labctl-itest-" + s.Name + "-" + s.Name + "-1"
+			if s.ShellService == "" {
+				s.ShellService = s.Name
+			}
 			s.Name = "itest-" + s.Name
+			container := s.Container()
 			c := New()
 			t.Cleanup(func() {
 				if t.Failed() {
