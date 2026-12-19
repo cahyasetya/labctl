@@ -4,8 +4,11 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
@@ -74,15 +77,17 @@ func (e *Engine) Disconnect(ctx context.Context, network, container string) erro
 	return err
 }
 
-// WriteFile puts a file in a folder that exists in a container.
+// WriteFile puts a file in a folder that exists in a container. It replaces an
+// earlier one in one go, so that nothing reads half a file.
 func (e *Engine) WriteFile(ctx context.Context, container, folder, name string, content []byte) error {
 	cli, err := e.connect(ctx)
 	if err != nil {
 		return err
 	}
+	path, temporary := folder+"/"+name, name+".new"
 	var archive bytes.Buffer
 	w := tar.NewWriter(&archive)
-	if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(content))}); err != nil {
+	if err := w.WriteHeader(&tar.Header{Name: temporary, ModTime: time.Now(), Mode: 0o644, Size: int64(len(content))}); err != nil {
 		return err
 	}
 	if _, err := w.Write(content); err != nil {
@@ -91,6 +96,25 @@ func (e *Engine) WriteFile(ctx context.Context, container, folder, name string, 
 	if err := w.Close(); err != nil {
 		return err
 	}
-	_, err = cli.CopyToContainer(ctx, container, client.CopyToContainerOptions{DestinationPath: folder, Content: &archive})
+	if _, err = cli.CopyToContainer(ctx, container, client.CopyToContainerOptions{DestinationPath: folder, Content: &archive}); err != nil {
+		return err
+	}
+	move, err := cli.ExecCreate(ctx, container, client.ExecCreateOptions{User: "root", AttachStderr: true,
+		Cmd: []string{"mv", "-f", folder + "/" + temporary, path}})
+	if err != nil {
+		return err
+	}
+	run, err := cli.ExecAttach(ctx, move.ID, client.ExecAttachOptions{})
+	if err != nil {
+		return err
+	}
+	defer run.Close()
+	if _, err := io.Copy(io.Discard, run.Reader); err != nil { // ends when the command does
+		return err
+	}
+	done, err := cli.ExecInspect(ctx, move.ID, client.ExecInspectOptions{})
+	if err == nil && done.ExitCode != 0 {
+		err = fmt.Errorf("rename %s in %s: exit code %d", path, container, done.ExitCode)
+	}
 	return err
 }
