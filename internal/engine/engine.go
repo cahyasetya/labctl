@@ -5,7 +5,6 @@ package engine
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -34,12 +33,16 @@ type summary = container.Summary
 type Engine struct {
 	mu  sync.Mutex
 	cli *client.Client
+
+	usageMu sync.Mutex
+	usage   map[string]Usage // by ID, for each container being watched
 }
 
 // Details is live information about a compose project.
 type Details struct {
-	Memory uint64      // bytes, across all containers
-	Ports  map[int]int // container port to host port
+	Usage                       // of all containers together
+	Containers map[string]Usage // by container name
+	Ports      map[int]int      // container port to host port
 }
 
 func (e *Engine) connect(ctx context.Context) (*client.Client, error) {
@@ -84,21 +87,18 @@ func (e *Engine) Details(ctx context.Context) (map[string]Details, error) {
 	if err != nil {
 		return nil, err
 	}
-	memory := make([]uint64, len(items))
-	var wg sync.WaitGroup
-	for i, c := range items {
-		wg.Go(func() { memory[i] = memoryOf(ctx, cli, c.ID) })
-	}
-	wg.Wait()
-
 	found := map[string]Details{}
-	for i, c := range items {
+	for _, c := range items {
 		name := c.Labels[projectLabel]
 		d := found[name]
 		if d.Ports == nil {
-			d.Ports = map[int]int{}
+			d.Ports, d.Containers = map[int]int{}, map[string]Usage{}
 		}
-		d.Memory += memory[i]
+		u := e.usageOf(cli, c.ID)
+		d.Usage = d.Usage.plus(u)
+		for _, n := range c.Names {
+			d.Containers[strings.TrimPrefix(n, "/")] = u
+		}
 		for _, p := range c.Ports {
 			if p.PublicPort != 0 {
 				d.Ports[int(p.PrivatePort)] = int(p.PublicPort)
@@ -107,25 +107,6 @@ func (e *Engine) Details(ctx context.Context) (map[string]Details, error) {
 		found[name] = d
 	}
 	return found, nil
-}
-
-// memoryOf returns 0 if the container has gone in the meantime.
-func memoryOf(ctx context.Context, cli *client.Client, id string) uint64 {
-	res, err := cli.ContainerStats(ctx, id, client.ContainerStatsOptions{})
-	if err != nil {
-		return 0
-	}
-	defer res.Body.Close()
-	var stats container.StatsResponse
-	if json.NewDecoder(res.Body).Decode(&stats) != nil {
-		return 0
-	}
-	// Leave out file cache that can be dropped, as `docker stats` does.
-	usage, cache := stats.MemoryStats.Usage, stats.MemoryStats.Stats["inactive_file"]
-	if cache < usage {
-		return usage - cache
-	}
-	return usage
 }
 
 // PortHolder returns the running container that publishes a host port, and its

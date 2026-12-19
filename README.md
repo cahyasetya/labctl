@@ -39,6 +39,13 @@ and which is the primary. `e` opens a shell on the selected node, with the admin
 tools already there: `psql` and `patronictl`, `nodetool` and `cqlsh`, `rpk`, or
 `redis-cli`. The shell starts by showing a few commands that work on that node.
 
+## Live usage
+
+The list shows the CPU and memory that each service uses now, updated every
+second, with network and disk traffic below for the selected one. Press `enter`
+to see the same for each node. CPU is a percentage of one core, as in
+`docker stats`, so it can go over 100%.
+
 ## Postgres with failover
 
 `postgres-ha` runs three Postgres nodes. [Patroni](https://patroni.readthedocs.io)

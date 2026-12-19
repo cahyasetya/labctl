@@ -64,12 +64,24 @@ func TestLiveDataFromRedis(t *testing.T) {
 		t.Errorf("should name the container on the port, got %v", err)
 	}
 
-	all, err := b.Details(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if d := all[s.Project()]; d.Memory < 1<<20 || d.Memory > 1<<30 || d.Ports[6379] != 16379 {
-		t.Errorf("details: %+v", d)
+	for { // usage arrives within a few seconds
+		all, err := b.Details(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := all[s.Project()]
+		if d.Ports[6379] != 16379 || d.Memory > 1<<30 || d.CPU > 1000 {
+			t.Fatalf("details: %+v", d)
+		}
+		if d.Memory > 1<<20 && d.CPU > 0 && d.Network && d.Containers[s.Container()] == d.Usage {
+			t.Logf("usage: %+v", d.Usage)
+			break
+		}
+		select {
+		case <-time.After(200 * time.Millisecond):
+		case <-ctx.Done():
+			t.Fatalf("no usage: %+v", d)
+		}
 	}
 
 	logCtx, closeLogs := context.WithCancel(ctx)
