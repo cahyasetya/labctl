@@ -9,9 +9,9 @@ build:
 test:
 	go test -race ./...
 
-# Needs Docker and a free port 5432.
+# Needs Docker and the catalog's ports free.
 integration:
-	go test -tags integration -count=1 -v -run Postgres ./internal/compose
+	go test -tags integration -count=1 -v -timeout 15m -run KeepsData ./internal/compose
 
 fmt:
 	gofmt -w .

@@ -1,0 +1,34 @@
+name: labctl-scylla
+
+services:
+  scylla:
+    image: scylladb/scylla:2026.4.2
+    # One core and 1 GB. Do not add a tight mem_limit: Scylla sets aside over 1 GB
+    # of the container's limit for the system and then refuses to start.
+    # Node addresses are loopback so the saved data does not
+    # depend on the container's IP, which changes between starts.
+    command:
+      - --smp=1
+      - --memory=1G
+      - --overprovisioned=1
+      - --developer-mode=1
+      - --seeds=127.0.0.1
+      - --listen-address=127.0.0.1
+      - --broadcast-address=127.0.0.1
+      - --rpc-address=0.0.0.0
+      - --broadcast-rpc-address=127.0.0.1
+    ports:
+      - "127.0.0.1:9042:9042"
+    volumes:
+      - data:/var/lib/scylla
+    healthcheck:
+      # Starts Python each time, so check often only while starting.
+      test: ["CMD", "cqlsh", "127.0.0.1", "-e", "SELECT key FROM system.local"]
+      interval: 15s
+      timeout: 10s
+      retries: 4
+      start_period: 120s
+      start_interval: 2s
+
+volumes:
+  data:

@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its running checks.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -17,3 +22,14 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make check
+
+  # Starts every catalog service in Docker and checks its data survives a restart.
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make integration

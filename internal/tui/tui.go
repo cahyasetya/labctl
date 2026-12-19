@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -73,14 +74,23 @@ func (m Model) refresh() tea.Msg {
 	if err := m.client.Ping(ctx); err != nil {
 		return statusMsg{dockerErr: err}
 	}
-	msg := statusMsg{states: map[string]compose.State{}}
-	for _, s := range m.services {
-		state, err := m.client.Status(ctx, s)
-		if err != nil {
-			msg.err = fmt.Errorf("%s: %w", s.Name, err)
-			continue
+	found := make([]compose.State, len(m.services))
+	errs := make([]error, len(m.services))
+	var wg sync.WaitGroup
+	for i, s := range m.services {
+		wg.Go(func() {
+			if found[i], errs[i] = m.client.Status(ctx, s); errs[i] != nil {
+				errs[i] = fmt.Errorf("%s: %w", s.Name, errs[i])
+			}
+		})
+	}
+	wg.Wait()
+
+	msg := statusMsg{states: map[string]compose.State{}, err: errors.Join(errs...)}
+	for i, s := range m.services {
+		if errs[i] == nil {
+			msg.states[s.Name] = found[i]
 		}
-		msg.states[s.Name] = state
 	}
 	return msg
 }

@@ -15,6 +15,9 @@ func TestEntriesAreComplete(t *testing.T) {
 			if !strings.HasPrefix(file, "name: "+s.Project()+"\n") {
 				t.Errorf("compose name should be %s", s.Project())
 			}
+			if !strings.Contains(file, "\n  "+s.Name+":\n") {
+				t.Errorf("should define a service called %s", s.Name)
+			}
 			if !pinned.MatchString(file) {
 				t.Error("image should be pinned to a version")
 			}

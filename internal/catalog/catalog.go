@@ -3,8 +3,16 @@ package catalog
 
 import _ "embed"
 
-//go:embed postgres.yaml
-var postgres []byte
+var (
+	//go:embed postgres.yaml
+	postgres []byte
+	//go:embed scylla.yaml
+	scylla []byte
+	//go:embed kafka.yaml
+	kafka []byte
+	//go:embed redis.yaml
+	redis []byte
+)
 
 // Service is one entry in the catalog.
 type Service struct {
@@ -20,5 +28,8 @@ func (s Service) Project() string { return "labctl-" + s.Name }
 func All() []Service {
 	return []Service{
 		{Name: "postgres", Port: 5432, Compose: postgres},
+		{Name: "scylla", Port: 9042, Compose: scylla},
+		{Name: "kafka", Port: 9092, Compose: kafka},
+		{Name: "redis", Port: 6379, Compose: redis},
 	}
 }
