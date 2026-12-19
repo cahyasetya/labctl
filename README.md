@@ -23,8 +23,39 @@ writes `bin/labctl`.
 | `e` | open its shell: `psql`, `cqlsh`, `redis-cli`, or `bash` for Kafka |
 | `c` | copy its connection URL |
 | `R` | reset: delete its containers and data, after you confirm |
+| `n` | change the number of nodes of `scylla-cluster` |
 | `?` | list every key |
 | `q` | quit; services keep running |
+
+## Scylla cluster
+
+`scylla-cluster` starts with three nodes, each in its own rack, so a keyspace
+with replication factor 3 has a copy on every node. It can run next to the
+single-node `scylla`.
+
+Press `n` to choose 1 to 5 nodes. Before the first start this sets how many are
+created. While the cluster runs, it adds nodes, or moves the data off nodes and
+removes them. A node stays if the others cannot hold its data, for example when
+going to two nodes with replication factor 3.
+
+Programs on this machine connect through the first node, at `127.0.0.1:9043`.
+It passes queries on, so every node is used. The nodes use the Docker
+network `10.213.43.0/24`.
+
+Drivers also try the other nodes, which cannot be reached from outside
+Docker on a Mac. With three nodes that can delay connecting by 5 seconds in Python
+and over 30 in Go, so tell the driver to use the first node only:
+
+```go
+cluster := gocql.NewCluster("127.0.0.1:9043")
+cluster.DisableInitialHostLookup = true
+```
+
+```python
+policy = WhiteListRoundRobinPolicy(["127.0.0.1"])  # from cassandra.policies
+profile = ExecutionProfile(load_balancing_policy=policy)  # from cassandra.cluster
+cluster = Cluster(["127.0.0.1"], port=9043, execution_profiles={EXEC_PROFILE_DEFAULT: profile})
+```
 
 ## Config
 
@@ -37,6 +68,10 @@ services:
   postgres:
     port: 5433
     image: postgres:16-alpine
+
+  # How many nodes to create at the first start.
+  scylla-cluster:
+    nodes: 3
 
   # Your own compose files. Only file is required.
   search:

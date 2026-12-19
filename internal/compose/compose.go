@@ -35,7 +35,7 @@ func New() *Client { return &Client{bin: "docker"} }
 func (c *Client) Ping(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
-	_, err := run(ctx, exec.CommandContext(ctx, c.bin, "version", "--format", "{{.Server.Version}}"))
+	_, err := c.docker(ctx, "version", "--format", "{{.Server.Version}}")
 	return err
 }
 
@@ -64,7 +64,98 @@ func (c *Client) Status(ctx context.Context, s catalog.Service) (State, error) {
 func (c *Client) Up(ctx context.Context, s catalog.Service) error {
 	ctx, cancel := context.WithTimeout(ctx, upTimeout)
 	defer cancel()
-	_, err := c.compose(ctx, s, "up", "--detach")
+	nodes := s.Nodes
+	if s.MaxNodes > 0 {
+		// A cluster that has data needs all of its nodes back.
+		have, err := c.Nodes(ctx, s)
+		if err != nil {
+			return err
+		}
+		if have > 0 {
+			nodes = have
+		}
+	}
+	return c.up(ctx, s, nodes)
+}
+
+func (c *Client) up(ctx context.Context, s catalog.Service, nodes int) error {
+	args := []string{"up", "--detach"}
+	if s.MaxNodes > 0 {
+		for i := 1; i <= nodes; i++ {
+			args = append(args, fmt.Sprintf("node%d", i))
+		}
+	}
+	_, err := c.compose(ctx, s, args...)
+	return err
+}
+
+// Nodes returns how many nodes a cluster has, running or not, going by its
+// volumes. It is 0 if the cluster has not been created.
+func (c *Client) Nodes(ctx context.Context, s catalog.Service) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	defer cancel()
+	out, err := c.docker(ctx, "volume", "ls", "--quiet", "--filter", "label=com.docker.compose.project="+s.Project())
+	if err != nil {
+		return 0, err
+	}
+	most := 0
+	for _, name := range strings.Fields(string(out)) {
+		if n, err := strconv.Atoi(strings.TrimPrefix(name, s.Project()+"_data")); err == nil {
+			most = max(most, n)
+		}
+	}
+	return most, nil
+}
+
+// SetNodes changes the number of nodes of a running cluster. New nodes are
+// still starting when it returns. Nodes that go hand their data to the others
+// first; if they cannot, they stay and an error is returned.
+func (c *Client) SetNodes(ctx context.Context, s catalog.Service, nodes int) error {
+	ctx, cancel := context.WithTimeout(ctx, upTimeout)
+	defer cancel()
+	if nodes < 1 || nodes > s.MaxNodes {
+		return fmt.Errorf("the number of nodes should be between 1 and %d", s.MaxNodes)
+	}
+	have, err := c.Nodes(ctx, s)
+	if err != nil {
+		return err
+	}
+	if nodes > have {
+		return c.up(ctx, s, nodes)
+	}
+	for i := have; i > nodes; i-- {
+		if err := c.removeNode(ctx, s, i); err != nil {
+			return fmt.Errorf("remove node%d: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func (c *Client) removeNode(ctx context.Context, s catalog.Service, i int) error {
+	node := fmt.Sprintf("node%d", i)
+	container := s.Project() + "-" + node + "-1"
+	// The node may have left already, if labctl was closed half way.
+	ip, err := c.docker(ctx, "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container)
+	if err != nil {
+		return err
+	}
+	address := strings.TrimSpace(string(ip))
+	if address == "" {
+		return errors.New("it is not running")
+	}
+	members, err := c.docker(ctx, "exec", s.Container(), "nodetool", "status")
+	if err != nil {
+		return err
+	}
+	if slices.Contains(strings.Fields(string(members)), address) {
+		if _, err := c.docker(ctx, "exec", container, "nodetool", "decommission"); err != nil {
+			return err
+		}
+	}
+	if _, err := c.compose(ctx, s, "rm", "--stop", "--force", node); err != nil {
+		return err
+	}
+	_, err = c.docker(ctx, "volume", "rm", fmt.Sprintf("%s_data%d", s.Project(), i))
 	return err
 }
 
@@ -123,6 +214,10 @@ func (c *Client) Shell(s catalog.Service) *exec.Cmd {
 	return exec.Command(c.bin, append([]string{"exec", "-it", s.Container()}, s.Shell...)...)
 }
 
+func (c *Client) docker(ctx context.Context, args ...string) ([]byte, error) {
+	return run(ctx, exec.CommandContext(ctx, c.bin, args...))
+}
+
 func (c *Client) compose(ctx context.Context, s catalog.Service, args ...string) ([]byte, error) {
 	return run(ctx, c.command(ctx, s, args...))
 }
@@ -138,6 +233,9 @@ func (c *Client) command(ctx context.Context, s catalog.Service, args ...string)
 		cmd := exec.CommandContext(ctx, c.bin, append(base, args...)...)
 		cmd.Dir = dir
 		return cmd
+	}
+	if s.MaxNodes > 0 {
+		base = append(base, "--profile", "*") // see every node, not just the usual ones
 	}
 	// Ignore any .env in the current folder.
 	base = append(base, "--env-file", "/dev/null", "--file", "-")

@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/cahyasetya/labctl/internal/catalog"
 	"github.com/cahyasetya/labctl/internal/compose"
 )
 
@@ -37,7 +38,7 @@ func (m Model) render() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  docker: %s\n\n", bold.Render("labctl"), m.dockerStatus())
-	b.WriteString(faint.Render(fmt.Sprintf("  %-14s %-11s %-7s %s", "SERVICE", "STATUS", "PORT", "MEM")) + "\n")
+	b.WriteString(faint.Render(fmt.Sprintf("  %-14s %-11s %-17s %s", "SERVICE", "STATUS", "LOCAL ADDRESS", "MEM")) + "\n")
 	for i, s := range m.services {
 		cursor := " "
 		if i == m.cursor {
@@ -47,16 +48,14 @@ func (m Model) render() string {
 		if d := m.details[s.Project()]; d.Memory > 0 && m.states[s.Name] != compose.Stopped {
 			memory = size(d.Memory)
 		}
-		port := "-"
+		address := "-"
 		if p := m.port(s); p != 0 {
-			port = strconv.Itoa(p)
+			address = "127.0.0.1:" + strconv.Itoa(p)
 		}
-		fmt.Fprintf(&b, "%s %-14s %s %-7s %s\n", cursor, s.Name, m.status(s.Name), port, memory)
+		fmt.Fprintf(&b, "%s %-14s %s %-17s %s\n", cursor, s.Name, m.status(s.Name), address, memory)
 	}
 	if len(m.services) > 0 {
-		if s := m.services[m.cursor]; s.URL != "" {
-			b.WriteString("\n" + s.Address(m.port(s)) + "\n")
-		}
+		b.WriteString(m.renderSelected(m.services[m.cursor]))
 	}
 	for _, err := range []error{m.actionErr, m.statusErr, m.configErr} {
 		if err != nil {
@@ -71,7 +70,35 @@ func (m Model) render() string {
 		b.WriteString("\n" + yellow.Render("Reset "+m.resetting+"? This deletes all its data.") + "\n")
 		help = "[y] reset  [any other key] cancel"
 	}
+	if m.sizing != "" {
+		s := m.services[m.cursor]
+		b.WriteString("\n" + yellow.Render(fmt.Sprintf("How many nodes should %s have? Each can use up to 750 MB.", s.Name)) + "\n")
+		help = fmt.Sprintf("[1-%d] set  [any other key] cancel", s.MaxNodes)
+	}
 	b.WriteString("\n" + faint.Render(help) + "\n")
+	return b.String()
+}
+
+// renderSelected tells how to reach the selected service.
+func (m Model) renderSelected(s catalog.Service) string {
+	var b strings.Builder
+	if s.URL != "" {
+		label := "Local apps connect to"
+		if state, known := m.states[s.Name]; known && !running(state) {
+			label = "Once started, local apps connect to"
+		}
+		fmt.Fprintf(&b, "\n%s: %s\n", label, bold.Render(s.Address(m.port(s))))
+		if s.Note != "" {
+			b.WriteString(faint.Render(s.Note) + "\n")
+		}
+	}
+	if s.MaxNodes > 0 {
+		n := m.nodes[s.Name]
+		if n == 0 {
+			n = s.Nodes
+		}
+		fmt.Fprintf(&b, "%s, press n to change\n", countNodes(n))
+	}
 	return b.String()
 }
 

@@ -4,6 +4,7 @@ package compose
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -28,6 +29,11 @@ var probes = map[string]struct{ write, read string }{
 		`docker exec $C cqlsh 127.0.0.1 -e "create keyspace k with replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}; create table k.kept (v int primary key); insert into k.kept (v) values (42)"`,
 		`docker exec $C cqlsh 127.0.0.1 -e "select v from k.kept" | grep -o 42`,
 	},
+	// A copy on every node, read through another node with all of them answering.
+	"scylla-cluster": {
+		`docker exec $C cqlsh 127.0.0.1 -e "create keyspace k with replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 3}; create table k.kept (v int primary key); insert into k.kept (v) values (42)"`,
+		`docker exec $P-node3-1 cqlsh 127.0.0.1 -e "consistency all; select v from k.kept" | grep -ow 42`,
+	},
 	// Written through the listener for this machine, read from another
 	// container through the internal one.
 	"kafka": {
@@ -48,8 +54,11 @@ func TestServiceKeepsDataAcrossRestart(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 			defer cancel()
-			container := "labctl-itest-" + s.Name + "-" + s.Name + "-1"
+			if s.ShellService == "" {
+				s.ShellService = s.Name
+			}
 			s.Name = "itest-" + s.Name
+			container := s.Container()
 			c := New()
 			t.Cleanup(func() {
 				if t.Failed() {
@@ -109,4 +118,113 @@ func TestServiceKeepsDataAcrossRestart(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Resizes a real cluster. It comes after the test above, because both use the
+// cluster's network addresses.
+func TestResizeScyllaCluster(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	var s catalog.Service
+	for _, c := range catalog.All() {
+		if c.Name == "scylla-cluster" {
+			s = c
+		}
+	}
+	s.Name = "itest-resize"
+	c := New()
+	t.Cleanup(func() {
+		if err := c.Reset(context.Background(), s); err != nil {
+			t.Error("cleanup:", err)
+		}
+	})
+	node := func(i int) string { return fmt.Sprintf("%s-node%d-1", s.Project(), i) }
+	cql := func(i int, q string) string {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, "docker", "exec", node(i), "cqlsh", "127.0.0.1", "-e", q).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", q, err, out)
+		}
+		return string(out)
+	}
+	// settled waits until the cluster is ready and checks its size and data.
+	settled := func(nodes int, data bool) {
+		t.Helper()
+		begin := time.Now()
+		for {
+			got, err := c.Status(ctx, s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got == Ready {
+				break
+			}
+			if got != Starting {
+				t.Fatalf("got %q", got)
+			}
+			time.Sleep(300 * time.Millisecond)
+		}
+		if got, err := c.Nodes(ctx, s); err != nil || got != nodes {
+			t.Fatalf("got %d nodes, %v; want %d", got, err, nodes)
+		}
+		out, err := exec.CommandContext(ctx, "docker", "exec", node(1), "nodetool", "status").Output()
+		if err != nil || strings.Count(string(out), "\nUN ") != nodes {
+			t.Fatalf("want %d nodes up, %v:\n%s", nodes, err, out)
+		}
+		if data {
+			if got := cql(nodes, "consistency all; select count(*) from k.kept"); !strings.Contains(got, " 200\n") {
+				t.Fatalf("data is missing with %d nodes:\n%s", nodes, got)
+			}
+		}
+		t.Logf("%d nodes ready after %s", nodes, time.Since(begin).Round(100*time.Millisecond))
+	}
+	resize := func(nodes int) {
+		t.Helper()
+		begin := time.Now()
+		if err := c.SetNodes(ctx, s, nodes); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("resize to %d took %s", nodes, time.Since(begin).Round(100*time.Millisecond))
+	}
+
+	s.Nodes = 1
+	if err := c.Up(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	settled(1, false)
+	resize(3)
+	settled(3, false)
+	cql(1, "create keyspace k with replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 3}; create table k.kept (v int primary key)")
+	var rows strings.Builder
+	for i := range 200 {
+		fmt.Fprintf(&rows, "insert into k.kept (v) values (%d);", i)
+	}
+	cql(1, rows.String())
+	settled(3, true)
+	resize(5)
+	settled(5, true)
+
+	// All five have to come back after a restart, whatever Nodes says.
+	if err := c.Down(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Up(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	settled(5, true)
+
+	// As if labctl was closed after the node left but before it was removed.
+	if out, err := exec.CommandContext(ctx, "docker", "exec", node(5), "nodetool", "decommission").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	resize(3)
+	settled(3, true)
+
+	// Three copies do not fit on two nodes.
+	err := c.SetNodes(ctx, s, 2)
+	t.Log("shrinking too far:", err)
+	if err == nil {
+		t.Fatal("should refuse")
+	}
+	settled(3, true)
 }

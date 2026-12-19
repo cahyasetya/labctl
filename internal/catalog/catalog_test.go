@@ -15,8 +15,9 @@ func TestEntriesAreComplete(t *testing.T) {
 			if !strings.Contains(file, "\nname: "+s.Project()+"\n") {
 				t.Errorf("compose name should be %s", s.Project())
 			}
-			if !strings.Contains(file, "\n  "+s.Name+":\n") {
-				t.Errorf("should define a service called %s", s.Name)
+			service := strings.TrimSuffix(strings.TrimPrefix(s.Container(), s.Project()+"-"), "-1")
+			if !strings.Contains(file, "\n  "+service+":\n") {
+				t.Errorf("should define a service called %s", service)
 			}
 			if !strings.HasSuffix(strings.TrimSuffix(s.Address(1234), "/dev"), ":1234") || len(s.Shell) == 0 {
 				t.Errorf("URL or shell missing: %q %q", s.Address(1234), s.Shell)

@@ -1,0 +1,86 @@
+# labctl sets LABCTL_IMAGE and LABCTL_PORT from the user's config file.
+name: labctl-scylla-cluster
+
+x-node: &node
+  image: ${LABCTL_IMAGE:-scylladb/scylla:2026.4.2}
+  healthcheck:
+    # Starts Python each time, so check often only while starting.
+    test: ["CMD", "cqlsh", "127.0.0.1", "-e", "SELECT key FROM system.local"]
+    interval: 15s
+    timeout: 10s
+    retries: 4
+    start_period: 240s
+    start_interval: 3s
+
+# The first three nodes are each in their own rack, so a keyspace with
+# replication factor 3 has a copy in every rack. labctl names the nodes to start;
+# plain docker compose starts three. Nodes get one core and 750 MB each. They must not wait for
+# each other to be healthy: after a restart none is until most are up.
+# Programs on this machine can only reach node1, which passes requests on to the
+# others; the README shows how to stop drivers from waiting for the rest. Do not
+# let all nodes advertise 127.0.0.1 instead: the Go driver then fails at random.
+# Addresses are fixed because nodes refuse to start if theirs has changed.
+# max-networking-io-control-blocks stops the first node from using up the async
+# I/O slots (fs.aio-max-nr) that all containers share.
+services:
+  node1:
+    <<: *node
+    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack1 --rpc-address=0.0.0.0 --broadcast-rpc-address=127.0.0.1
+    ports:
+      - "127.0.0.1:${LABCTL_PORT:-9043}:9042"
+    volumes:
+      - data1:/var/lib/scylla
+    networks:
+      default:
+        ipv4_address: 10.213.43.11
+  node2:
+    <<: *node
+    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack2 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.12
+    depends_on: [node1]
+    volumes:
+      - data2:/var/lib/scylla
+    networks:
+      default:
+        ipv4_address: 10.213.43.12
+  node3:
+    <<: *node
+    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack3 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.13
+    depends_on: [node1, node2]
+    volumes:
+      - data3:/var/lib/scylla
+    networks:
+      default:
+        ipv4_address: 10.213.43.13
+  node4:
+    <<: *node
+    profiles: [more]
+    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack1 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.14
+    depends_on: [node1]
+    volumes:
+      - data4:/var/lib/scylla
+    networks:
+      default:
+        ipv4_address: 10.213.43.14
+  node5:
+    <<: *node
+    profiles: [more]
+    command: --smp=1 --memory=750M --overprovisioned=1 --max-networking-io-control-blocks=5000 --developer-mode=1 --seeds=node1 --endpoint-snitch=GossipingPropertyFileSnitch --dc=datacenter1 --rack=rack2 --rpc-address=0.0.0.0 --broadcast-rpc-address=10.213.43.15
+    depends_on: [node1]
+    volumes:
+      - data5:/var/lib/scylla
+    networks:
+      default:
+        ipv4_address: 10.213.43.15
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.213.43.0/24
+
+volumes:
+  data1:
+  data2:
+  data3:
+  data4:
+  data5:

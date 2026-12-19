@@ -12,6 +12,8 @@ services:
       - --smp=1
       - --memory=1G
       - --overprovisioned=1
+      # Leave async I/O slots (fs.aio-max-nr) for scylla-cluster.
+      - --max-networking-io-control-blocks=5000
       - --developer-mode=1
       - --seeds=127.0.0.1
       - --listen-address=127.0.0.1

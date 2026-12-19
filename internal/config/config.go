@@ -20,6 +20,7 @@ import (
 type entry struct {
 	Port  int    `yaml:"port"`
 	Image string `yaml:"image"` // built-in services only
+	Nodes *int   `yaml:"nodes"` // built-in clusters only
 
 	// The user's own services only.
 	File  string `yaml:"file"`
@@ -101,6 +102,15 @@ func apply(services []catalog.Service, builtins int, name string, node *yaml.Nod
 		if e.File != "" || e.URL != "" || e.Shell != nil {
 			return services, errors.New("this is a built-in service, so only port and image can be set; use another name for your own")
 		}
+		if e.Nodes != nil {
+			if s.MaxNodes == 0 {
+				return services, errors.New("nodes only works for scylla-cluster")
+			}
+			if *e.Nodes < 1 || *e.Nodes > s.MaxNodes {
+				return services, fmt.Errorf("nodes should be between 1 and %d", s.MaxNodes)
+			}
+			s.Nodes = *e.Nodes
+		}
 		if e.Port != 0 {
 			s.Port = e.Port
 		}
@@ -128,6 +138,9 @@ func own(name string, e entry, dir string) (catalog.Service, error) {
 	}
 	if e.Image != "" {
 		return s, errors.New("image only works for built-in services; change it in the compose file")
+	}
+	if e.Nodes != nil {
+		return s, errors.New("nodes only works for scylla-cluster")
 	}
 	path := e.File
 	if rest, ok := strings.CutPrefix(path, "~/"); ok {

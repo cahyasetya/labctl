@@ -12,6 +12,8 @@ var (
 	postgres []byte
 	//go:embed scylla.yaml
 	scylla []byte
+	//go:embed scylla-cluster.yaml
+	scyllaCluster []byte
 	//go:embed kafka.yaml
 	kafka []byte
 	//go:embed redis.yaml
@@ -30,17 +32,31 @@ type Service struct {
 	Compose       []byte // compose file contents
 	ContainerPort int    // what Port leads to inside the container
 	Image         string // replaces the default image if set
+	Note          string // extra advice on connecting
 
-	// The user's own services only.
-	File         string // absolute path of the compose file
-	ShellService string // compose service that Shell runs in
+	// Built-in clusters only. Their compose services are called node1, node2 and
+	// so on, with volumes data1, data2 and so on.
+	Nodes    int // how many to create at the first start
+	MaxNodes int
+
+	// Compose service that Shell runs in. For built-in services it can be left
+	// empty if it is the same as Name.
+	ShellService string
+
+	File string // absolute path of the compose file; the user's own services only
 }
 
 // Project is the compose project the service runs in.
 func (s Service) Project() string { return "labctl-" + s.Name }
 
-// Container is the name compose gives a built-in service's container.
-func (s Service) Container() string { return s.Project() + "-" + s.Name + "-1" }
+// Container is the name of the container that a built-in service's Shell runs in.
+func (s Service) Container() string {
+	service := s.ShellService
+	if service == "" {
+		service = s.Name
+	}
+	return s.Project() + "-" + service + "-1"
+}
 
 // Address is the connection URL on the given host port.
 func (s Service) Address(port int) string {
@@ -54,6 +70,9 @@ func All() []Service {
 			URL: "postgres://dev:dev@localhost:{port}/dev", Shell: []string{"psql", "-U", "dev", "dev"}},
 		{Name: "scylla", Port: 9042, ContainerPort: 9042, Compose: scylla,
 			URL: "127.0.0.1:{port}", Shell: []string{"cqlsh", "127.0.0.1"}},
+		{Name: "scylla-cluster", Port: 9043, ContainerPort: 9042, Compose: scyllaCluster,
+			URL: "127.0.0.1:{port}", ShellService: "node1", Shell: []string{"cqlsh", "127.0.0.1"},
+			Nodes: 3, MaxNodes: 5, Note: "Set your driver to use only this address; the README shows how."},
 		{Name: "kafka", Port: 9092, ContainerPort: 9092, Compose: kafka,
 			URL: "localhost:{port}", Shell: []string{"sh", "-c", "cd /opt/kafka/bin && exec bash"}},
 		{Name: "redis", Port: 6379, ContainerPort: 6379, Compose: redis,
