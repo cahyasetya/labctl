@@ -18,6 +18,7 @@ writes `bin/labctl`.
 
 | Key | Does |
 |---|---|
+| `enter` | list its nodes with their status and role; `e` there opens a shell on one |
 | `s` | start or stop the selected service |
 | `l` | follow its logs |
 | `e` | open its shell: `psql`, `cqlsh`, `redis-cli`, or `bash` with `rpk` for Redpanda |
@@ -26,6 +27,13 @@ writes `bin/labctl`.
 | `n` | change the number of nodes of `scylla-cluster` or `redpanda` |
 | `?` | list every key |
 | `q` | quit; services keep running |
+
+## Nodes and admin tools
+
+A cluster starts and stops as one service. Press `enter` on it to see its nodes,
+and which is the primary. `e` opens a shell on the selected node, with the admin
+tools already there: `psql` and `patronictl`, `nodetool` and `cqlsh`, `rpk`, or
+`redis-cli`. The shell starts by showing a few commands that work on that node.
 
 ## Postgres with failover
 

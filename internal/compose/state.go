@@ -24,6 +24,8 @@ type container struct {
 	State    string
 	Health   string
 	ExitCode int
+	Name     string
+	Service  string
 }
 
 // parsePS reads `docker compose ps --format json`, which is one object per

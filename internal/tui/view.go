@@ -36,6 +36,9 @@ func (m Model) render() string {
 	if m.logs != nil {
 		return m.renderLogs()
 	}
+	if m.list != nil {
+		return m.renderNodes()
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  docker: %s\n\n", bold.Render("labctl"), m.dockerStatus())
 	b.WriteString(faint.Render(fmt.Sprintf("  %-14s %-11s %-20s %s", "SERVICE", "STATUS", "LOCAL ADDRESS", "MEM")) + "\n")
@@ -116,7 +119,7 @@ func renderHelp() string {
 	for _, part := range []struct {
 		title string
 		keys  []binding
-	}{{"Services", listKeys()}, {"Logs", logKeys()}} {
+	}{{"Services", listKeys()}, {"Nodes", nodeKeys()}, {"Logs", logKeys()}} {
 		b.WriteString(bold.Render(part.title) + "\n")
 		for _, k := range part.keys {
 			fmt.Fprintf(&b, "  %-18s %s\n", strings.Join(k.keys, ", "), k.help)
@@ -163,19 +166,23 @@ func (m Model) dockerStatus() string {
 }
 
 func (m Model) status(name string) string {
-	text, style := string(m.states[name]), faint
-	switch m.states[name] {
+	if m.busy[name] != "" {
+		return yellow.Render(fmt.Sprintf("%-11s", m.busy[name]))
+	}
+	return colored(m.states[name])
+}
+
+// colored is a state as it appears in a list.
+func colored(state compose.State) string {
+	text, style := string(state), faint
+	switch state {
 	case compose.Ready, compose.Running:
 		style = green
 	case compose.Starting:
 		style = yellow
 	case compose.Unhealthy, compose.Failed:
 		style = red
-	}
-	if m.busy[name] != "" {
-		text, style = m.busy[name], yellow
-	}
-	if text == "" {
+	case "":
 		text = "-"
 	}
 	return style.Render(fmt.Sprintf("%-11s", text))

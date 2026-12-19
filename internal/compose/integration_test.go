@@ -4,6 +4,7 @@ package compose
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -120,6 +121,7 @@ func TestServiceKeepsDataAcrossRestart(t *testing.T) {
 
 			start()
 			sh(probe.write)
+			checkTools(t, ctx, c, s)
 			if err := c.Down(ctx, s); err != nil {
 				t.Fatal(err)
 			}
@@ -131,6 +133,43 @@ func TestServiceKeepsDataAcrossRestart(t *testing.T) {
 				t.Fatalf("got %q, want 42", got)
 			}
 		})
+	}
+}
+
+// Runs the example commands on every node.
+func checkTools(t *testing.T, ctx context.Context, c *Client, s catalog.Service) {
+	t.Helper()
+	nodes, helpers, err := c.Members(ctx, s)
+	if err != nil || len(nodes) < max(s.Nodes, 1) {
+		t.Fatalf("got nodes %+v, %v", nodes, err)
+	}
+	t.Logf("nodes %+v, helpers %+v", nodes, helpers)
+	primaries := 0
+	for _, n := range nodes {
+		if n.Role == "primary" {
+			primaries++
+		}
+		if s.Role != "" && n.Role == "" {
+			t.Errorf("%s has no role", n.Name)
+		}
+		tools := s.ToolsOn(n.Name)
+		if len(tools) == 0 {
+			t.Errorf("%s has no tools", n.Name)
+		}
+		for _, tool := range tools {
+			out, err := exec.CommandContext(ctx, "docker", inContainer(s, "-i", n.Container, "sh", "-c", tool)...).CombinedOutput()
+			var exit *exec.ExitError
+			// Right after the start, brokers may not have noticed each other yet.
+			if tool == "rpk cluster health" && errors.As(err, &exit) && exit.ExitCode() == 10 {
+				continue
+			}
+			if err != nil {
+				t.Errorf("%s on %s: %v\n%s", tool, n.Name, err, out)
+			}
+		}
+	}
+	if s.Role != "" && primaries == 0 {
+		t.Error("no primary")
 	}
 }
 

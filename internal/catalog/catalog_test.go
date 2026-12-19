@@ -29,6 +29,9 @@ func TestEntriesAreComplete(t *testing.T) {
 			if !strings.Contains(file, "healthcheck:") {
 				t.Error("healthcheck missing")
 			}
+			if len(s.Tools) == 0 {
+				t.Error("management tools missing")
+			}
 			inside := strconv.Itoa(s.ContainerPort)
 			if s.ContainerPort == 0 { // the same as on the host, also when the user changes it
 				inside = fmt.Sprintf("${LABCTL_PORT:-%d}", s.Port)

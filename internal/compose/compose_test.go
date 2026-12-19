@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -184,6 +185,39 @@ func TestRedpandaIsAskedAgainIfTheBrokerDoesNotLeave(t *testing.T) {
 esac`)
 	if err := c.leaveRedpanda(context.Background(), catalog.Service{Name: "c", ShellService: "node1"}, "x"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNodeShellShowsTheCommands(t *testing.T) {
+	c := fakeDocker(t, `echo "$1 $2 $3 $4 $5"; shift 5; exec "$@"`)
+	s := catalog.Service{Name: "c", ShellService: "node1", Env: []string{"A=b"}, Tools: []string{"one $PORT", "two 100%"}}
+	cmd := c.NodeShell(s, Node{Name: "node2", Container: "labctl-c-node2-1"})
+	cmd.Stdin = strings.NewReader("echo typed\n")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "exec -it --env A=b labctl-c-node2-1\nManage it from here, for example with:\n  one $PORT\n  two 100%\ntyped\n"
+	if string(out) != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+}
+
+func TestMembersSeparatesNodesFromHelpers(t *testing.T) {
+	c := fakeDocker(t, `case "$*" in
+*" ps "*) echo '{"Name":"c-node2-1","Service":"node2","State":"exited"}
+{"Name":"c-proxy-1","Service":"proxy","State":"running","Health":"healthy"}
+{"Name":"c-node1-1","Service":"node1","State":"running","Health":"healthy"}';;
+"exec -i c-node1-1 sh -c ask") echo primary;;
+*) echo "unexpected: $*" >&2; exit 1;;
+esac`)
+	nodes, helpers, err := c.Members(context.Background(), catalog.Service{Name: "c", ShellService: "node1", Role: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Node{{"node1", "c-node1-1", Ready, "primary"}, {"node2", "c-node2-1", Stopped, ""}}
+	if !slices.Equal(nodes, want) || !slices.Equal(helpers, []Node{{"proxy", "c-proxy-1", Ready, ""}}) {
+		t.Fatalf("got %+v and %+v", nodes, helpers)
 	}
 }
 

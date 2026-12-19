@@ -41,6 +41,15 @@ func (c *Client) Ping(ctx context.Context) error {
 
 // Status returns the current state of a service.
 func (c *Client) Status(ctx context.Context, s catalog.Service) (State, error) {
+	all, err := c.ps(ctx, s)
+	if err != nil {
+		return "", err
+	}
+	return stateOf(all), nil
+}
+
+// ps lists a service's containers, running or not.
+func (c *Client) ps(ctx context.Context, s catalog.Service) ([]container, error) {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	out, err := c.compose(ctx, s, "ps", "--all", "--format", "json")
@@ -50,13 +59,9 @@ func (c *Client) Status(ctx context.Context, s catalog.Service) (State, error) {
 		out, err = c.compose(ctx, s, "ps", "--all", "--format", "json")
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	all, err := parsePS(out)
-	if err != nil {
-		return "", err
-	}
-	return stateOf(all), nil
+	return parsePS(out)
 }
 
 // Up starts a service. It returns once the containers run, which is before the
@@ -242,7 +247,16 @@ func (c *Client) Shell(s catalog.Service) *exec.Cmd {
 		cmd.Stdin = nil // the terminal
 		return cmd
 	}
-	return exec.Command(c.bin, append([]string{"exec", "-it", s.Container()}, s.Shell...)...)
+	return exec.Command(c.bin, inContainer(s, "-it", s.Container(), s.Shell...)...)
+}
+
+// inContainer returns the arguments for running a command in a service's container.
+func inContainer(s catalog.Service, flags, container string, command ...string) []string {
+	args := []string{"exec", flags}
+	for _, v := range s.Env {
+		args = append(args, "--env", v)
+	}
+	return append(append(args, container), command...)
 }
 
 func (c *Client) docker(ctx context.Context, args ...string) ([]byte, error) {

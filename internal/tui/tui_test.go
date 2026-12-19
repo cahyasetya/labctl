@@ -26,6 +26,8 @@ type fake struct {
 	logs           chan string
 	logCtx         context.Context
 	changes        chan struct{}
+	members        []compose.Node
+	shellOn        string
 }
 
 func (f *fake) Ping(context.Context) error { return f.pingErr }
@@ -48,6 +50,13 @@ func (f *fake) SetNodes(_ context.Context, _ catalog.Service, n int) error {
 	return nil
 }
 func (f *fake) Shell(s catalog.Service) *exec.Cmd { return exec.Command("true") }
+func (f *fake) Members(context.Context, catalog.Service) ([]compose.Node, []compose.Node, error) {
+	return f.members, []compose.Node{{Name: "proxy", State: compose.Ready}}, nil
+}
+func (f *fake) NodeShell(_ catalog.Service, n compose.Node) *exec.Cmd {
+	f.shellOn = n.Name
+	return exec.Command("true")
+}
 func (f *fake) Details(context.Context) (map[string]engine.Details, error) {
 	return f.details, nil
 }
@@ -219,6 +228,36 @@ func TestShellNeedsARunningService(t *testing.T) {
 	if _, cmd := press(loaded(&fake{state: compose.Ready}), 'e'); cmd == nil {
 		t.Fatal("should open a shell")
 	}
+}
+
+func TestNodeListOpensAShellOnTheSelectedNode(t *testing.T) {
+	f := &fake{state: compose.Ready, members: []compose.Node{
+		{Name: "node1", Container: "c1", State: compose.Ready, Role: "primary"},
+		{Name: "node2", Container: "c2", State: compose.Ready, Role: "replica"},
+		{Name: "node3", Container: "c3", State: compose.Stopped},
+	}}
+	m, cmd := send(loaded(f), tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, _ = send(m, cmd())
+	for _, want := range []string{"one nodes", "node1", "primary", "replica", "proxy ready"} {
+		wantScreen(t, m, want)
+	}
+	m, _ = press(m, 'j')
+	// The same node stays selected when another appears above it.
+	f.members = append([]compose.Node{{Name: "node0", Container: "c0", State: compose.Ready}}, f.members...)
+	m, _ = send(m, m.loadNodes())
+	if _, cmd := press(m, 'e'); cmd == nil || f.shellOn != "node2" {
+		t.Fatalf("opened a shell on %q", f.shellOn)
+	}
+	m, _ = press(m, 'j')
+	f.shellOn = ""
+	if m, _ = press(m, 'e'); f.shellOn != "" {
+		t.Fatal("a stopped node has no shell")
+	}
+	wantScreen(t, m, "node3 is stopped")
+	m, _ = press(m, 'q')
+	wantScreen(t, m, "LOCAL ADDRESS")
+	m, _ = send(m, nodesMsg{service: "one"}) // arrives late
+	wantScreen(t, m, "LOCAL ADDRESS")
 }
 
 func TestShellExitCodes(t *testing.T) {
