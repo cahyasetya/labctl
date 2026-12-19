@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,8 @@ const (
 	logTail      = "500"
 	retryEvery   = 2 * time.Second
 )
+
+type summary = container.Summary
 
 // Engine connects to Docker on first use, so it can be created while Docker
 // is not running.
@@ -182,12 +185,16 @@ func (e *Engine) Changes() <-chan struct{} {
 	return out
 }
 
-// Logs follows the logs of every container in a project, starting with recent
-// lines. The channel closes when the logs end or ctx is cancelled.
-func (e *Engine) Logs(ctx context.Context, project string) (<-chan string, error) {
+// Logs follows the logs of a container in a project, or of all of them if
+// container is empty, starting with recent lines. The channel closes when the
+// logs end or ctx is cancelled.
+func (e *Engine) Logs(ctx context.Context, project, container string) (<-chan string, error) {
 	cli, items, err := e.list(ctx, true, projectLabel+"="+project)
 	if err != nil {
 		return nil, err
+	}
+	if container != "" {
+		items = slices.DeleteFunc(items, func(c summary) bool { return !slices.Contains(c.Names, "/"+container) })
 	}
 	if len(items) == 0 {
 		return nil, errors.New("no logs, because the service has no container; start it first")

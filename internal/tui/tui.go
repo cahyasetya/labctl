@@ -33,7 +33,7 @@ type Client interface {
 	Shell(catalog.Service) *exec.Cmd
 	Members(context.Context, catalog.Service) (nodes, helpers []compose.Node, err error)
 	NodeShell(catalog.Service, compose.Node) *exec.Cmd
-	Logs(context.Context, catalog.Service) (<-chan string, error)
+	Logs(ctx context.Context, s catalog.Service, container string) (<-chan string, error)
 	Details(context.Context) (map[string]engine.Details, error)
 	Changes() <-chan struct{}
 }

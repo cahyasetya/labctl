@@ -39,6 +39,7 @@ func nodeKeys() []binding {
 		{[]string{"up", "k"}, "", "select the node above", move(-1)},
 		{[]string{"down", "j"}, "", "select the node below", move(1)},
 		{[]string{"e", "enter"}, "[e]xec shell", "open a shell on the node, with its admin tools", Model.openNodeShell},
+		{[]string{"l"}, "[l]ogs", "follow the node's logs", Model.openNodeLogs},
 		{[]string{"q", "esc"}, "[q] back", "go back to the services", func(m Model) (tea.Model, tea.Cmd) {
 			m.list = nil
 			return m, nil
@@ -94,6 +95,19 @@ func (m Model) openNodeShell() (tea.Model, tea.Cmd) {
 	}
 	m.actionErr = nil
 	return m, tea.ExecProcess(m.client.NodeShell(l.service, n), func(err error) tea.Msg { return shellMsg{l.service.Name, err} })
+}
+
+// openNodeLogs also works for a stopped node, to see why it stopped.
+func (m Model) openNodeLogs() (tea.Model, tea.Cmd) {
+	l := m.list
+	if l.cursor >= len(l.nodes) {
+		return m, nil
+	}
+	n := l.nodes[l.cursor]
+	m.actionErr = nil
+	m.seq++ // also a unique number for the view
+	m.logs = newLogView(m.seq, l.service.Name+" "+n.Name)
+	return m, m.logs.open(m.client, l.service, n.Container)
 }
 
 func (m Model) renderNodes() string {

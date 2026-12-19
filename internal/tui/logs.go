@@ -12,17 +12,17 @@ import (
 
 const maxLogLines = 5000
 
-// logView shows the log of one service.
+// logView shows the log of a service or of one of its nodes.
 type logView struct {
-	id      int
-	service string
-	ctx     context.Context
-	cancel  context.CancelFunc
-	source  <-chan string
-	lines   []string
-	back    int // lines scrolled back from the newest; 0 follows the log
-	ended   bool
-	err     error
+	id     int
+	title  string
+	ctx    context.Context
+	cancel context.CancelFunc
+	source <-chan string
+	lines  []string
+	back   int // lines scrolled back from the newest; 0 follows the log
+	ended  bool
+	err    error
 }
 
 type logMsg struct {
@@ -33,15 +33,15 @@ type logMsg struct {
 	err    error
 }
 
-func newLogView(id int, service string) *logView {
+func newLogView(id int, title string) *logView {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &logView{id: id, service: service, ctx: ctx, cancel: cancel}
+	return &logView{id: id, title: title, ctx: ctx, cancel: cancel}
 }
 
-func (l *logView) open(client Client, s catalog.Service) tea.Cmd {
+func (l *logView) open(client Client, s catalog.Service, container string) tea.Cmd {
 	id, ctx := l.id, l.ctx
 	return func() tea.Msg {
-		source, err := client.Logs(ctx, s)
+		source, err := client.Logs(ctx, s, container)
 		return logMsg{id: id, source: source, err: err}
 	}
 }

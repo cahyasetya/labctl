@@ -28,6 +28,7 @@ type fake struct {
 	changes        chan struct{}
 	members        []compose.Node
 	shellOn        string
+	logsOf         string
 }
 
 func (f *fake) Ping(context.Context) error { return f.pingErr }
@@ -61,7 +62,8 @@ func (f *fake) Details(context.Context) (map[string]engine.Details, error) {
 	return f.details, nil
 }
 func (f *fake) Changes() <-chan struct{} { return f.changes }
-func (f *fake) Logs(ctx context.Context, _ catalog.Service) (<-chan string, error) {
+func (f *fake) Logs(ctx context.Context, _ catalog.Service, container string) (<-chan string, error) {
+	f.logsOf = container
 	f.logCtx = ctx
 	return f.logs, nil
 }
@@ -254,6 +256,16 @@ func TestNodeListOpensAShellOnTheSelectedNode(t *testing.T) {
 		t.Fatal("a stopped node has no shell")
 	}
 	wantScreen(t, m, "node3 is stopped")
+	// Its logs can still be read, and closing them goes back to the list.
+	f.logs = make(chan string, 1)
+	m, cmd = press(m, 'l')
+	m, _ = send(m, cmd())
+	if f.logsOf != "c3" {
+		t.Fatalf("opened the logs of %q", f.logsOf)
+	}
+	wantScreen(t, m, "one node3 logs")
+	m, _ = press(m, 'q')
+	wantScreen(t, m, "CONTAINER")
 	m, _ = press(m, 'q')
 	wantScreen(t, m, "LOCAL ADDRESS")
 	m, _ = send(m, nodesMsg{service: "one"}) // arrives late

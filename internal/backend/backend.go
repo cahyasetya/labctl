@@ -34,9 +34,10 @@ func (b *Backend) Details(ctx context.Context) (map[string]engine.Details, error
 // Changes signals that a service may have changed state.
 func (b *Backend) Changes() <-chan struct{} { return b.engine.Changes() }
 
-// Logs follows a service's logs until ctx is cancelled.
-func (b *Backend) Logs(ctx context.Context, s catalog.Service) (<-chan string, error) {
-	return b.engine.Logs(ctx, s.Project())
+// Logs follows the logs of one of a service's containers, or of all of them if
+// container is empty, until ctx is cancelled.
+func (b *Backend) Logs(ctx context.Context, s catalog.Service, container string) (<-chan string, error) {
+	return b.engine.Logs(ctx, s.Project(), container)
 }
 
 // Up starts a service, unless something else is using one of its ports.
